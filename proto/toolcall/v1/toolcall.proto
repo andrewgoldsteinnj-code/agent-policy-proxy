@@ -1,0 +1,43 @@
+// The tool-call API that both the policy proxy and the sample tool server serve.
+//
+// It is shaped after MCP's tools/list and tools/call, but it is NOT the MCP
+// gRPC transport: as of December 2026 that is a proposal, not part of the MCP
+// spec (DECISIONS.md D2).
+syntax = "proto3";
+
+package toolcall.v1;
+
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1;toolcallv1";
+
+service ToolService {
+  // ListTools returns the tools the server offers.
+  rpc ListTools(ListToolsRequest) returns (ListToolsResponse);
+  // CallTool runs one tool with JSON-like arguments.
+  rpc CallTool(CallToolRequest) returns (CallToolResponse);
+}
+
+message Tool {
+  string name = 1;
+  string description = 2;
+}
+
+message ListToolsRequest {}
+
+message ListToolsResponse {
+  repeated Tool tools = 1;
+}
+
+message CallToolRequest {
+  string name = 1;
+  google.protobuf.Struct arguments = 2;
+}
+
+message Content {
+  string text = 1;
+}
+
+message CallToolResponse {
+  repeated Content content = 1;
+}

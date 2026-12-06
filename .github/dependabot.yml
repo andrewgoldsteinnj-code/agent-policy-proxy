@@ -1,0 +1,14 @@
+# Version updates for Go modules and GitHub Actions (SHA pins).
+# Every Dependabot PR still goes through CI and Andrew's review.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
