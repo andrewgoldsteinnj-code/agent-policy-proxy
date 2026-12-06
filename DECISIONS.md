@@ -31,7 +31,7 @@ The agent learns the reason (as the lab's `/call` does) but not the library's de
 `ParseJWKS` refuses the whole document if any key is not RSA, has private parts, names another `alg` or a `use` other than `sig`, repeats a `kid`, is under 2048 bits, or has an even or out-of-range exponent. The proxy fetches it once at startup with a 5 second timeout, a 64 KB cap and no redirects, or reads it from a file. No refresh yet (NEXT.md).
 
 ## D11: the sample token minter lives in `internal/auth/authtest`
-Tests in more than one package need to mint tokens, so the helper is a package, not a `_test.go` file. It generates its key in memory per run. It is not imported by any binary.
+Tests in more than one package need to mint tokens, so the helper is a package, not a `_test.go` file. It generates its key in memory per run. Since session 4 the two demo binaries import it too (D17); the proxy and tool server never do.
 
 ## D12: the policy is the Identity Lab's `lab.cedar`, copied and pinned (session 3)
 `internal/policy/lab.cedar` is the lab's file as of its commit 28f3064 (Dec 5), embedded with `go:embed` and evaluated by cedar-go v1.9.4 (approved Dec 6). A test pins its sha256, so a change has to be made on purpose, in both repos. The logic mirrors the lab's `policy.py`: the tool registry (tool to scope) is in Go, the allowlist is derived from the policy, unknown agents and tools are denied before Cedar is asked, and the same four reasons come back. An evaluation error counts as a deny. A policy that parses but allows nothing is refused at load.
@@ -47,3 +47,12 @@ It shows only the tools the caller may call, so a fooled agent isn't shown tools
 
 ## D16: the audit file is synced after every line
 `*os.File` gets `Sync()` after each write, opened append-only with mode 0600. The lab only flushes. A sync per call is slow under load, but this is a lab and a line that isn't on disk shouldn't count as written.
+
+## D17: a Go demo issuer and a scripted demo agent (session 4)
+`cmd/demo-issuer` serves the Identity Lab issuer's two routes with a key made at startup, so the demo needs nothing from the other repo; the lab's own issuer still works in its place. It is labelled DEV-ONLY everywhere it prints. `cmd/demo-agent` runs a fixed scenario and exits 1 if any step doesn't get the expected result, so the demo is pass/fail, not a log to read. The "forged" step signs with a key the proxy has never seen.
+
+## D18: one scratch image, hardened compose
+A two-stage Dockerfile: `golang:1.27.4` builds static binaries (`CGO_ENABLED=0`, `-trimpath`, `GOTOOLCHAIN=local`), and they run from `scratch`: no shell, no package manager, uid 10001. Compose runs every service with a read-only root filesystem, all capabilities dropped and `no-new-privileges`, on a private network with no published ports; only the audit volume is writable. Dependabot watches the Docker base image. Sandbox-only, not committed: the build sandbox intercepts TLS, so the local test build mounted its CA bundle as a BuildKit secret during `go mod download`.
+
+## D19: govulncheck by hand, not in CI (Dec 6, chosen by Andrew)
+`govulncheck` v1.10.0 is run locally before each PR and its result goes in the PR description. Its first run found GO-2026-6866 and GO-2026-6860 in `golang.org/x/net` v0.60.0 (an indirect dependency through grpc, in HTML code this project doesn't call); `golang.org/x/net` was updated to v0.62.0, which pulled `x/sys` and `x/text` along, and the scan is clean.

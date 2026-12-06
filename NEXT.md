@@ -10,3 +10,5 @@
 - Log oversized requests as `invalid_request` with a stats handler or interceptor, as the lab does for 413.
 - Argument-level rules (which document ids an agent may read), as Cedar resource attributes.
 - Ship the audit log off the host (syslog or OpenTelemetry) so the host can't quietly edit it.
+- Run the shared appsec-pipeline workflow here (gitleaks, OSV on go.mod, Semgrep p/golang) once CI can run.
+- Rate limiting per agent.

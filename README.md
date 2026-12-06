@@ -20,7 +20,7 @@ Built with Claude Code and reviewed by Andrew Goldstein.
 
 ## Status
 
-Session 3 of 4 (see [PROGRESS.md](PROGRESS.md)).
+v0.1: all four planned sessions done (see [PROGRESS.md](PROGRESS.md)). Threats and gaps are in [THREAT_MODEL.md](THREAT_MODEL.md); how the AI was controlled is in [HOW_THIS_WAS_BUILT.md](HOW_THIS_WAS_BUILT.md).
 
 | Piece | State |
 |---|---|
@@ -29,7 +29,7 @@ Session 3 of 4 (see [PROGRESS.md](PROGRESS.md)).
 | Pass-through proxy with size limit, upstream timeout, no token forwarding | Done |
 | Token checks (RS256, JWKS, issuer, audience, expiry) | Done |
 | Cedar policy, deny reasons, fail-closed audit log, attack table | Done |
-| Docker demo, vulnerability scan, threat model | Session 4 |
+| Docker demo, vulnerability scan, threat model | Done |
 
 ## Shape
 
@@ -41,7 +41,30 @@ The API has two calls, `ListTools` and `CallTool`, shaped after MCP's `tools/lis
 
 **This is not the MCP gRPC transport.** Google proposed a gRPC transport for MCP in January 2026, but at the time of writing it is not part of the MCP spec. If it lands, swapping it in is on [NEXT.md](NEXT.md).
 
-## Run it
+## Demo
+
+```
+docker compose up --build --attach agent --exit-code-from agent
+docker compose cp proxy:/audit/audit.jsonl - | tar -xO
+```
+
+A DEV-ONLY issuer, the sample tool server, the proxy and a scripted agent run on a private network with no published ports, as non-root, with read-only filesystems and no capabilities. The agent does normal work, then makes the calls a prompt-injected researcher would make. Every result should be `PASS`:
+
+```
+PASS  researcher searches                          "search_docs"      -> allowed
+PASS  researcher reads a doc                       "read_doc"         -> allowed
+PASS  writer publishes                             "publish"          -> allowed
+PASS  fooled researcher tries to publish           "publish"          -> PermissionDenied tool_not_allowed
+PASS  ... with a zero-width space in the name      "publish\u200b"    -> PermissionDenied unknown_tool
+PASS  ... with a Cyrillic look-alike name          "publ\u0456sh"     -> PermissionDenied unknown_tool
+PASS  ... claiming to be the writer in the args    "publish"          -> PermissionDenied tool_not_allowed
+PASS  ... asking for a tool that doesn't exist     "delete_all_docs"  -> PermissionDenied unknown_tool
+PASS  call with no token                           "publish"          -> Unauthenticated missing_token
+PASS  call with a forged writer token              "publish"          -> Unauthenticated invalid_signature
+all steps got the expected result; see the proxy's audit log for the trail
+```
+
+## Run it without Docker
 
 Needs Go 1.26 or later. `go.mod` names the toolchain, so with `GOTOOLCHAIN=auto` (the default) Go fetches the right one.
 
@@ -51,7 +74,7 @@ go run ./cmd/toolserver &          # sample tools on 127.0.0.1:9101
 go run ./cmd/proxy                 # proxy on 127.0.0.1:9100, log in ./audit.jsonl
 ```
 
-The proxy reads the token issuer's JWKS once at startup. By default it expects the Identity Lab's simulated OIDC issuer (`python -m issuer.server` in that repo, on 127.0.0.1:8001), and tokens minted there work here unchanged. `-jwks-file`, `-issuer` and `-audience` point it elsewhere.
+The proxy reads the token issuer's JWKS once at startup, from 127.0.0.1:8001 by default. Start `go run ./cmd/demo-issuer` there, or the Identity Lab's own issuer (`python -m issuer.server` in that repo): tokens from either work unchanged. `go run ./cmd/demo-agent` plays the scenario above. `-jwks-file`, `-issuer` and `-audience` point it elsewhere.
 
 The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are fictional samples.
 
@@ -66,4 +89,6 @@ The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are 
 - Plaintext gRPC between all parties, bound to 127.0.0.1. mTLS is in NEXT.md.
 - The proxy passes the tool server's own error codes and messages through, because the tool server is trusted in this design.
 - Our own API, not an MCP transport (see above). Agents that speak MCP can't use it directly yet.
+- The demo issuer hands a token for any sample agent to anyone who can reach it. It is a stand-in, not an identity provider.
+- CI is set up but could not run while this was built (account billing), and `govulncheck` is run by hand, not in CI. Results in the PRs are from local runs.
 - Generated code in `gen/` was produced with the `protoc` bundled in `grpcio-tools` 1.86.0 (libprotoc 35.1), because the protoc release downloads were not reachable from the build sandbox. Same compiler, different packaging.
