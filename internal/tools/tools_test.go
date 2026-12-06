@@ -30,7 +30,7 @@ func newSample(t *testing.T) *Server {
 }
 
 func TestNewServerRefusesBadDocIDs(t *testing.T) {
-	for _, id := range []string{"", "Upper", "../etc", "a b", "-lead", strings.Repeat("a", 65), "publish​"} {
+	for _, id := range []string{"", "Upper", "../etc", "a b", "-lead", strings.Repeat("a", 65), "publish\u200b"} {
 		if _, err := NewServer(map[string]string{id: "x"}); err == nil {
 			t.Errorf("id %q accepted", id)
 		}
@@ -82,7 +82,7 @@ func TestArgumentChecks(t *testing.T) {
 		t.Errorf("non-string arg: %v", err)
 	}
 	// Names are matched exactly: no case folding, no trimming.
-	for _, name := range []string{"Publish", "publish ", "publish​", "nope"} {
+	for _, name := range []string{"Publish", "publish ", "publish\u200b", "nope"} {
 		if _, err := call(t, s, name, map[string]any{"text": "x"}); status.Code(err) != codes.NotFound {
 			t.Errorf("tool %q: %v", name, err)
 		}

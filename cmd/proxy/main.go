@@ -15,7 +15,9 @@ import (
 	"time"
 
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/audit"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/proxy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -31,7 +33,19 @@ func main() {
 	jwksFile := flag.String("jwks-file", "", "read the JWKS from this file instead of -jwks-url")
 	issuer := flag.String("issuer", auth.SampleIssuer, "expected token issuer (iss)")
 	audience := flag.String("audience", auth.SampleAudience, "expected token audience (aud)")
+	auditPath := flag.String("audit-log", "audit.jsonl", "append one JSON line per tool call here")
 	flag.Parse()
+
+	pol, err := policy.Lab()
+	if err != nil {
+		log.Fatal(err)
+	}
+	// 0600: the log holds agent names and tool names chosen by callers.
+	auditFile, err := os.OpenFile(*auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer auditFile.Close()
 
 	data, err := loadJWKS(*jwksURL, *jwksFile)
 	if err != nil {
@@ -56,7 +70,12 @@ func main() {
 	}
 	defer conn.Close()
 
-	p, err := proxy.New(toolcallv1.NewToolServiceClient(conn), verifier, 0)
+	p, err := proxy.New(proxy.Config{
+		Upstream: toolcallv1.NewToolServiceClient(conn),
+		Authn:    verifier,
+		Policy:   pol,
+		Audit:    audit.New(auditFile, nil),
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -64,7 +83,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("policy proxy on %s, upstream %s, %d signing key(s)", lis.Addr(), *upstream, len(keys))
+	log.Printf("policy proxy on %s, upstream %s, %d signing key(s), audit log %s", lis.Addr(), *upstream, len(keys), *auditPath)
 	log.Fatal(proxy.NewGRPCServer(p).Serve(lis))
 }
 
