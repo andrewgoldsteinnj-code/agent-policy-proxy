@@ -1,8 +1,8 @@
 // Package proxy is the policy proxy: it serves ToolService to agents and
 // forwards each call to an upstream ToolService.
 //
-// Session 1 is a pass-through with limits. Token checks (S2), the Cedar policy
-// and the audit log (S3) plug in at the marked point in CallTool.
+// Every call must carry a valid agent token (session 2). The Cedar policy and
+// the audit log (session 3) plug in at the marked point in CallTool.
 package proxy
 
 import (
@@ -11,8 +11,10 @@ import (
 	"time"
 
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -22,21 +24,50 @@ const DefaultUpstreamTimeout = 5 * time.Second
 // MaxMsgBytes caps request and response size on both sides of the proxy.
 const MaxMsgBytes = 16 * 1024
 
+// Authenticator turns a bearer token into an identity or an *auth.Error.
+type Authenticator interface {
+	Verify(token string) (auth.Identity, error)
+}
+
 // Proxy implements toolcallv1.ToolServiceServer by forwarding upstream.
 type Proxy struct {
 	toolcallv1.UnimplementedToolServiceServer
 
 	upstream toolcallv1.ToolServiceClient
+	authn    Authenticator
 	timeout  time.Duration
 }
 
-// New returns a proxy that forwards to upstream. timeout <= 0 means
-// DefaultUpstreamTimeout.
-func New(upstream toolcallv1.ToolServiceClient, timeout time.Duration) *Proxy {
+// New returns a proxy that checks tokens with authn and forwards to upstream.
+// timeout <= 0 means DefaultUpstreamTimeout. A nil authn is refused, so the
+// proxy can't be started without token checks by mistake.
+func New(upstream toolcallv1.ToolServiceClient, authn Authenticator, timeout time.Duration) (*Proxy, error) {
+	if upstream == nil || authn == nil {
+		return nil, errors.New("proxy needs an upstream and an authenticator")
+	}
 	if timeout <= 0 {
 		timeout = DefaultUpstreamTimeout
 	}
-	return &Proxy{upstream: upstream, timeout: timeout}
+	return &Proxy{upstream: upstream, authn: authn, timeout: timeout}, nil
+}
+
+// authenticate checks the caller's token. Every failure is Unauthenticated
+// with the deny reason as its only message (DECISIONS.md D9).
+func (p *Proxy) authenticate(ctx context.Context) (auth.Identity, error) {
+	md, _ := metadata.FromIncomingContext(ctx)
+	token, err := auth.TokenFromHeader(md.Get("authorization"))
+	if err == nil {
+		var id auth.Identity
+		if id, err = p.authn.Verify(token); err == nil {
+			return id, nil
+		}
+	}
+	var ae *auth.Error
+	if errors.As(err, &ae) {
+		return auth.Identity{}, status.Error(codes.Unauthenticated, ae.Reason)
+	}
+	// Anything unexpected is still a deny, never a pass.
+	return auth.Identity{}, status.Error(codes.Unauthenticated, auth.ReasonInvalidToken)
 }
 
 // upstreamContext starts a fresh outgoing context for the upstream call. It
@@ -56,6 +87,9 @@ func (p *Proxy) remaining(ctx context.Context) time.Duration {
 }
 
 func (p *Proxy) ListTools(ctx context.Context, req *toolcallv1.ListToolsRequest) (*toolcallv1.ListToolsResponse, error) {
+	if _, err := p.authenticate(ctx); err != nil {
+		return nil, err
+	}
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
 	resp, err := p.upstream.ListTools(uctx, req)
@@ -66,11 +100,14 @@ func (p *Proxy) ListTools(ctx context.Context, req *toolcallv1.ListToolsRequest)
 }
 
 func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (*toolcallv1.CallToolResponse, error) {
+	if _, err := p.authenticate(ctx); err != nil {
+		return nil, err
+	}
 	if req.GetName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "invalid_request")
 	}
-	// Policy point: S2 verifies the token here and S3 asks Cedar and writes
-	// the audit line. Until then every well-formed call is forwarded.
+	// Policy point: session 3 asks Cedar here and writes the audit line.
+	// Until then every call with a valid token is forwarded.
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
 	resp, err := p.upstream.CallTool(uctx, req)
