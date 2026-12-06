@@ -1,0 +1,5 @@
+# Changes to these paths need the owner's review.
+# GitHub only enforces this once a ruleset on main requires code owner review.
+/.github/        @andrewgoldsteinnj-code
+/.claude/        @andrewgoldsteinnj-code
+/proto/          @andrewgoldsteinnj-code
