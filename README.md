@@ -2,21 +2,33 @@
 
 A Go service that sits between an AI agent and its tool server. Every tool call goes through it over gRPC. The goal is a sidecar that checks the agent's token, asks a Cedar policy whether that agent may call that tool, writes an audit line, and only then forwards the call. Anything it can't decide is denied.
 
-It rebuilds the policy gate from a companion Python lab (the Agent Identity Lab) as a network service in a second language, using the same Cedar policy file, so the control doesn't depend on what the tool server is written in.
+It rebuilds the policy gate from a companion Python lab (the Agent Identity Lab) as a network service in a second language, using the same Cedar policy file, so the control doesn't depend on what the tool server is written in. Its audit log matches the lab's line for line, and the lab's Sigma detection rules fire on it unchanged.
+
+## What the gate does
+
+For every `CallTool`, in this order, and one audit line for each outcome:
+
+1. Token: RS256 only, key by `kid` from the issuer's JWKS, issuer, audience, expiry. Failure: `Unauthenticated`, logged with the agent as null.
+2. Request: a tool name must be present. Failure: `InvalidArgument`, `invalid_request`.
+3. Policy: the Cedar file says which agent may call which tool and with which scope. Unknown agents and tool names are denied before Cedar sees them. Names match exactly, so `Publish`, `publish` plus a zero-width space, and a Cyrillic look-alike are all unknown tools. Failure: `PermissionDenied` with `unknown_agent`, `unknown_tool`, `tool_not_allowed` or `insufficient_scope`.
+4. Scope, checked again outside Cedar, so a policy mistake alone can't open a tool.
+5. Audit: the allow line must be written before the call is forwarded. If it can't be, the call is denied with `audit_unavailable`.
+
+`ListTools` needs a valid token and returns only the tools the caller may call.
 
 Built with Claude Code and reviewed by Andrew Goldstein.
 
 ## Status
 
-Session 1 of 4 (see [PROGRESS.md](PROGRESS.md)).
+Session 3 of 4 (see [PROGRESS.md](PROGRESS.md)).
 
 | Piece | State |
 |---|---|
 | gRPC API (`proto/toolcall/v1`) | Done |
 | Sample tool server | Done |
 | Pass-through proxy with size limit, upstream timeout, no token forwarding | Done |
-| Token checks (RS256, JWKS, audience, expiry) | Session 2 |
-| Cedar policy, deny reasons, fail-closed audit log, attack table | Session 3 |
+| Token checks (RS256, JWKS, issuer, audience, expiry) | Done |
+| Cedar policy, deny reasons, fail-closed audit log, attack table | Done |
 | Docker demo, vulnerability scan, threat model | Session 4 |
 
 ## Shape
@@ -36,14 +48,21 @@ Needs Go 1.26 or later. `go.mod` names the toolchain, so with `GOTOOLCHAIN=auto`
 ```
 go test -race ./...
 go run ./cmd/toolserver &          # sample tools on 127.0.0.1:9101
-go run ./cmd/proxy                 # proxy on 127.0.0.1:9100
+go run ./cmd/proxy                 # proxy on 127.0.0.1:9100, log in ./audit.jsonl
 ```
+
+The proxy reads the token issuer's JWKS once at startup. By default it expects the Identity Lab's simulated OIDC issuer (`python -m issuer.server` in that repo, on 127.0.0.1:8001), and tokens minted there work here unchanged. `-jwks-file`, `-issuer` and `-audience` point it elsewhere.
 
 The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are fictional samples.
 
 ## Known limits
 
-- No access control yet: until session 2 and 3 the proxy forwards every well-formed call. Do not use it as a security boundary yet.
+- The policy file is a copy of the Identity Lab's `lab.cedar` (a test pins its hash), not a shared file. Changing access means changing both repos.
+- Oversized requests are refused by gRPC before the gate runs, so unlike the lab's 413 they get no `invalid_request` audit line.
+- The audit log is a local file, synced after every line. Nothing ships it anywhere or stops it from being edited by someone with access to the host.
+- The gate checks who may call which tool, not what the arguments say. A researcher allowed to `read_doc` can read any document in the corpus.
+- The JWKS is read once at startup. If the issuer rotates its key (the lab's issuer does on every restart), restart the proxy. Refresh is in NEXT.md.
+- Tokens come from a simulated issuer with sample agents; no real identity provider is involved.
 - Plaintext gRPC between all parties, bound to 127.0.0.1. mTLS is in NEXT.md.
 - The proxy passes the tool server's own error codes and messages through, because the tool server is trusted in this design.
 - Our own API, not an MCP transport (see above). Agents that speak MCP can't use it directly yet.

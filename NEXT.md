@@ -5,3 +5,8 @@
 - A Kubernetes sidecar manifest next to the Identity Lab's `deploy/kubernetes/`.
 - Swap in the official MCP gRPC transport if it lands in the spec.
 - A check in CI that `gen/` matches `proto/` (needs protoc in CI).
+- JWKS refresh when a token names an unknown `kid` (rate limited), so the proxy survives an issuer key rotation.
+- A small committed agent CLI for the demo (session 4 may need it).
+- Log oversized requests as `invalid_request` with a stats handler or interceptor, as the lab does for 413.
+- Argument-level rules (which document ids an agent may read), as Cedar resource attributes.
+- Ship the audit log off the host (syslog or OpenTelemetry) so the host can't quietly edit it.

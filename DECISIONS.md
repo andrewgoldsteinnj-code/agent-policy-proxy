@@ -20,3 +20,30 @@ The proxy calls upstream with a fresh context: it keeps the agent's deadline and
 
 ## D7: limits in session 1
 16 KB max message both ways (the lab's `/mcp` limit), 5 second upstream timeout or the agent's own deadline if shorter, empty tool names refused before upstream. Transport failures upstream become a generic `upstream_unavailable` or `upstream_timeout` so connection details don't leak to agents; the tool server's own status codes pass through.
+
+## D8: token checks match the Identity Lab's, reasons included (session 2)
+`internal/auth` accepts only RS256, picks the key by `kid` from the JWKS, and requires `iss`, `aud`, `exp`, `iat` and `sub`, with time checked on an injectable clock and zero leeway (lab D1, D5). It uses the lab's deny reasons (`missing_token`, `invalid_signature`, `wrong_issuer`, `wrong_audience`, `token_expired`, `invalid_token`) so the lab's Sigma rules can read either gate's log. golang-jwt reports a disallowed algorithm as a bad signature; the verifier checks the header's `alg` first so `alg: none` and HS256 are `invalid_token`, as in the lab. The key function also refuses any other algorithm, as a second guard in case the parser options change. Exactly one `authorization` value is accepted; two are `invalid_token`, since a second header is either a mistake or a smuggling attempt.
+
+## D9: every token failure is `Unauthenticated` with only the reason as message
+The agent learns the reason (as the lab's `/call` does) but not the library's detail, which stays on the proxy side. The token is checked before anything else in the request, so an unauthenticated caller learns nothing about whether its request was well formed. `ListTools` needs a valid token too.
+
+## D10: the JWKS must be clean or the proxy won't start
+`ParseJWKS` refuses the whole document if any key is not RSA, has private parts, names another `alg` or a `use` other than `sig`, repeats a `kid`, is under 2048 bits, or has an even or out-of-range exponent. The proxy fetches it once at startup with a 5 second timeout, a 64 KB cap and no redirects, or reads it from a file. No refresh yet (NEXT.md).
+
+## D11: the sample token minter lives in `internal/auth/authtest`
+Tests in more than one package need to mint tokens, so the helper is a package, not a `_test.go` file. It generates its key in memory per run. It is not imported by any binary.
+
+## D12: the policy is the Identity Lab's `lab.cedar`, copied and pinned (session 3)
+`internal/policy/lab.cedar` is the lab's file as of its commit 28f3064 (Dec 5), embedded with `go:embed` and evaluated by cedar-go v1.9.4 (approved Dec 6). A test pins its sha256, so a change has to be made on purpose, in both repos. The logic mirrors the lab's `policy.py`: the tool registry (tool to scope) is in Go, the allowlist is derived from the policy, unknown agents and tools are denied before Cedar is asked, and the same four reasons come back. An evaluation error counts as a deny. A policy that parses but allows nothing is refused at load.
+
+## D13: the audit line matches the lab's byte for byte
+Same keys and order (`time`, `agent`, `tool`, `decision`, `reason`), Python's `", "` and `": "` separators, ASCII-only escaping like `json.dumps(ensure_ascii=True)` (so a zero-width space shows as `\u200b` and a newline can't start a forged line), Python's `isoformat()` time, and the same 128-character clip. Tests compare against lines from the lab's encoder. Checked by hand on Dec 6: the lab's single-event Sigma rules (`detections/rules/` there) matched a log written by this proxy the same way they match the lab's.
+
+## D14: one gate order, one line per outcome, fail closed
+Token, request shape, Cedar, scope, then the allow line, then forward. Every deny is logged; an unverified caller is logged as null (lab D8). If a deny line can't be written the agent gets `audit_unavailable`; if the allow line can't be written the call is denied and never forwarded. A panic inside the gate is recovered as a logged `internal_error` deny. The scope is checked again outside Cedar (lab D19), and a test with an allow-everything policy shows that check working alone. Status codes: `Unauthenticated` for token failures, `InvalidArgument` for a missing name, `PermissionDenied` for policy and scope, `Unavailable` for the audit log, `Internal` for a panic. The message is only the reason.
+
+## D15: `ListTools` is filtered and not audited
+It shows only the tools the caller may call, so a fooled agent isn't shown tools it can't use. It writes no audit line, as the lab's `tools/list` doesn't (lab D18).
+
+## D16: the audit file is synced after every line
+`*os.File` gets `Sync()` after each write, opened append-only with mode 0600. The lab only flushes. A sync per call is slow under load, but this is a lab and a line that isn't on disk shouldn't count as written.

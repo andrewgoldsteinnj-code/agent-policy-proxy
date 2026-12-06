@@ -12,8 +12,22 @@
 - Ran appsec-pipeline@48f21b9's four stages locally (this repo doesn't call the pipeline yet). gitleaks: no leaks. Semgrep (`p/golang`, `p/security-audit`): 4 WARNING `use-of-unsafe-block` hits, all in generated `gen/toolcall/v1/toolcall.pb.go` (protobuf's own reflection code), not blocking. SBOM built.
 - OSV: `golang.org/x/net` v0.60.0 (indirect) has GO-2026-6860 and GO-2026-6866, both fixed in v0.62.0. Bumped with `go get golang.org/x/net@v0.62.0` and `go mod tidy`, which also moved `golang.org/x/sys` to v0.49.0 and `golang.org/x/text` to v0.43.0. No new modules. Rescan: no findings. `go vet` and `go test -race` pass.
 - For session 4: the pipeline handles Go (OSV reads `go.mod`), so the CI can call it with `semgrep-configs: "p/golang p/security-audit"`.
+## Session 2 (Dec 6): token checks
+- `internal/auth`: JWKS parsing with strict key checks, RS256 verifier with the lab's deny reasons, `Bearer` header parsing.
+- Proxy checks the token on every call before anything else; failures are `Unauthenticated` with the reason only.
+- `cmd/proxy` reads the JWKS from the lab issuer's URL or a file; `-issuer` and `-audience` flags.
+- Attack table: 19 refused-token cases (`alg: none`, HS256 with the public key as secret, foreign key under our `kid`, swapped payload, stripped signature, wrong issuer or audience, expired, missing or future `iat`, `nbf`, bad claim types) plus 7 through the proxy, each checking the tool server saw nothing.
+- Mutation checks: turning off the leeway, the alg check, the `iat` requirement, the audience check, the two-header check or the proxy's token check each fails tests.
+- Smoke test by hand: tokens from the Identity Lab's Python issuer are accepted by the Go proxy; a missing or altered token is refused.
+
+## Session 3 (Dec 6): Cedar policy, audit log, attack table
+- `internal/policy`: the Identity Lab's `lab.cedar`, embedded and hash-pinned, evaluated with cedar-go v1.9.4; lab reasons.
+- `internal/audit`: JSON lines identical to the lab's format; write and sync errors reported.
+- Proxy gate: token, request, policy, scope, allow line, forward; fail closed on audit errors and panics. `ListTools` filtered per agent.
+- `cmd/proxy -audit-log` (default `audit.jsonl`, mode 0600).
+- Attack table: lab cases 01, 05 to 11 and 13 that act at this layer, plus scope and identity cases; each checks the status, exactly one audit line with the right agent and reason, and that the tool server saw nothing.
+- Mutation checks: skipping the policy, the backup scope check, the allow-line error check, the null agent on token failures, the `ListTools` filter or the logged panic each fails tests.
+- By hand: tokens from the lab's Python issuer through the Go proxy, then the lab's Sigma rules over the Go audit log. Each rule fired on the matching lines.
 
 ## Plan
-- Session 2: token checks (RS256, `kid` from JWKS, issuer, audience, expiry with an injectable clock), deny reasons and status codes.
-- Session 3: cedar-go with the Identity Lab's `lab.cedar`, fail-closed audit log, the attack table.
 - Session 4: Docker demo, govulncheck, the shared appsec pipeline if it handles Go, THREAT_MODEL.md.
