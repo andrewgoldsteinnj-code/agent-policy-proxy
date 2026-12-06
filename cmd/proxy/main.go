@@ -47,7 +47,7 @@ func main() {
 	}
 	defer auditFile.Close()
 
-	data, err := loadJWKS(*jwksURL, *jwksFile)
+	data, err := loadJWKSRetry(*jwksURL, *jwksFile)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -85,6 +85,19 @@ func main() {
 	}
 	log.Printf("policy proxy on %s, upstream %s, %d signing key(s), audit log %s", lis.Addr(), *upstream, len(keys), *auditPath)
 	log.Fatal(proxy.NewGRPCServer(p).Serve(lis))
+}
+
+// loadJWKSRetry gives a starting issuer about ten seconds to come up.
+func loadJWKSRetry(url, file string) ([]byte, error) {
+	var err error
+	for i := 0; i < 20; i++ {
+		var data []byte
+		if data, err = loadJWKS(url, file); err == nil || file != "" {
+			return data, err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return nil, err
 }
 
 func loadJWKS(url, file string) ([]byte, error) {

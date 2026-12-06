@@ -1,0 +1,38 @@
+# Demo: DEV-ONLY issuer, sample tool server, policy proxy and a scripted agent
+# on a private network. No ports are published on the host.
+#   docker compose up --build --attach agent --exit-code-from agent
+# Then read the audit trail (the image has no shell, so copy the file out):
+#   docker compose cp proxy:/audit/audit.jsonl - | tar -xO
+name: agent-policy-proxy
+
+x-hardened: &hardened
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  issuer:
+    <<: *hardened
+    command: ["/bin/demo-issuer", "-listen", "0.0.0.0:8001", "-issuer-url", "http://issuer:8001"]
+
+  toolserver:
+    <<: *hardened
+    command: ["/bin/toolserver", "-listen", "0.0.0.0:9101"]
+
+  proxy:
+    <<: *hardened
+    command: ["/bin/proxy", "-listen", "0.0.0.0:9100", "-upstream", "toolserver:9101",
+              "-jwks-url", "http://issuer:8001/.well-known/jwks.json",
+              "-issuer", "http://issuer:8001", "-audit-log", "/audit/audit.jsonl"]
+    volumes:
+      - audit:/audit
+    depends_on: [issuer, toolserver]
+
+  agent:
+    <<: *hardened
+    command: ["/bin/demo-agent", "-proxy", "proxy:9100", "-issuer", "http://issuer:8001"]
+    depends_on: [proxy]
+
+volumes:
+  audit:

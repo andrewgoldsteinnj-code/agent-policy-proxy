@@ -29,5 +29,12 @@
 - Mutation checks: skipping the policy, the backup scope check, the allow-line error check, the null agent on token failures, the `ListTools` filter or the logged panic each fails tests.
 - By hand: tokens from the lab's Python issuer through the Go proxy, then the lab's Sigma rules over the Go audit log. Each rule fired on the matching lines.
 
+## Session 4 (Dec 6): demo, scan, threat model
+- `cmd/demo-issuer` (DEV-ONLY) and `cmd/demo-agent` (scripted pass/fail scenario).
+- Dockerfile (scratch, static, non-root) and `docker-compose.yml` (read-only, no capabilities, no published ports). Demo run end to end: 10 of 10 steps as expected, audit trail as expected.
+- `govulncheck` run locally; `golang.org/x/net` updated to v0.62.0 to clear two advisories; clean.
+- THREAT_MODEL.md, HOW_THIS_WAS_BUILT.md, README demo section and limits.
+- Dependabot watches the Docker base image.
+
 ## Plan
-- Session 4: Docker demo, govulncheck, the shared appsec pipeline if it handles Go, THREAT_MODEL.md.
+All four planned sessions are done. Further ideas are in NEXT.md.

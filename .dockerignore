@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+bin
+*.test
+*.out
+audit*.jsonl
+.env*
+*.pem
+*.key
