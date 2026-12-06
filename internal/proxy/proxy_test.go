@@ -9,6 +9,8 @@ import (
 	"time"
 
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth/authtest"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/tools"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -68,6 +70,22 @@ type harness struct {
 	agent    toolcallv1.ToolServiceClient
 	tools    *tools.Server
 	upstream *recorder
+	issuer   *authtest.TestIssuer
+	now      time.Time
+}
+
+// as returns a context carrying a fresh sample token for agent.
+func (h *harness) as(t *testing.T, agent string, scopes ...string) context.Context {
+	t.Helper()
+	tok, err := h.issuer.Mint(agent, scopes...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bearer(tok)
+}
+
+func bearer(tok string) context.Context {
+	return metadata.AppendToOutgoingContext(context.Background(), "authorization", "Bearer "+tok)
 }
 
 func newHarness(t *testing.T, timeout time.Duration, delay time.Duration) *harness {
@@ -81,9 +99,21 @@ func newHarness(t *testing.T, timeout time.Duration, delay time.Duration) *harne
 	toolcallv1.RegisterToolServiceServer(ug, rec)
 	up := serve(t, ug)
 
-	p := New(toolcallv1.NewToolServiceClient(up), timeout)
-	pc := serve(t, NewGRPCServer(p))
-	return &harness{agent: toolcallv1.NewToolServiceClient(pc), tools: ts, upstream: rec}
+	h := &harness{tools: ts, upstream: rec, now: time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)}
+	h.issuer, err = authtest.NewTestIssuer(func() time.Time { return h.now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := h.issuer.Verifier()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := New(toolcallv1.NewToolServiceClient(up), v, timeout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.agent = toolcallv1.NewToolServiceClient(serve(t, NewGRPCServer(p)))
+	return h
 }
 
 func args(t *testing.T, m map[string]any) *structpb.Struct {
@@ -97,7 +127,7 @@ func args(t *testing.T, m map[string]any) *structpb.Struct {
 
 func TestListToolsForwarded(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	resp, err := h.agent.ListTools(context.Background(), &toolcallv1.ListToolsRequest{})
+	resp, err := h.agent.ListTools(h.as(t, "researcher", "tools:read"), &toolcallv1.ListToolsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +142,7 @@ func TestListToolsForwarded(t *testing.T) {
 
 func TestCallToolForwarded(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	resp, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{
+	resp, err := h.agent.CallTool(h.as(t, "researcher", "tools:read"), &toolcallv1.CallToolRequest{
 		Name: "read_doc", Arguments: args(t, map[string]any{"id": "release_notes"}),
 	})
 	if err != nil || !strings.Contains(resp.Content[0].Text, "Widget") {
@@ -122,8 +152,7 @@ func TestCallToolForwarded(t *testing.T) {
 
 func TestAgentTokenNotForwarded(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	ctx := metadata.AppendToOutgoingContext(context.Background(),
-		"authorization", "Bearer sample-token", "x-agent", "researcher")
+	ctx := metadata.AppendToOutgoingContext(h.as(t, "researcher", "tools:read"), "x-agent", "researcher")
 	if _, err := h.agent.CallTool(ctx, &toolcallv1.CallToolRequest{
 		Name: "search_docs", Arguments: args(t, map[string]any{"query": "x"}),
 	}); err != nil {
@@ -142,7 +171,7 @@ func TestAgentTokenNotForwarded(t *testing.T) {
 
 func TestUpstreamStatusPassedOn(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	_, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{
+	_, err := h.agent.CallTool(h.as(t, "researcher", "tools:read"), &toolcallv1.CallToolRequest{
 		Name: "read_doc", Arguments: args(t, map[string]any{"id": "nope"}),
 	})
 	if status.Code(err) != codes.NotFound {
@@ -152,7 +181,7 @@ func TestUpstreamStatusPassedOn(t *testing.T) {
 
 func TestEmptyNameRejectedBeforeUpstream(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	_, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{})
+	_, err := h.agent.CallTool(h.as(t, "researcher", "tools:read"), &toolcallv1.CallToolRequest{})
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("got %v", err)
 	}
@@ -163,7 +192,7 @@ func TestEmptyNameRejectedBeforeUpstream(t *testing.T) {
 
 func TestOversizedRequestRejected(t *testing.T) {
 	h := newHarness(t, 0, 0)
-	_, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{
+	_, err := h.agent.CallTool(h.as(t, "writer", "tools:publish"), &toolcallv1.CallToolRequest{
 		Name: "publish", Arguments: args(t, map[string]any{"text": strings.Repeat("x", MaxMsgBytes)}),
 	})
 	if status.Code(err) != codes.ResourceExhausted {
@@ -176,8 +205,9 @@ func TestOversizedRequestRejected(t *testing.T) {
 
 func TestUpstreamTimeout(t *testing.T) {
 	h := newHarness(t, 50*time.Millisecond, time.Second)
+	ctx := h.as(t, "researcher", "tools:read")
 	start := time.Now()
-	_, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{
+	_, err := h.agent.CallTool(ctx, &toolcallv1.CallToolRequest{
 		Name: "search_docs", Arguments: args(t, map[string]any{"query": "x"}),
 	})
 	if status.Code(err) != codes.DeadlineExceeded {
@@ -197,11 +227,101 @@ func TestUpstreamDownIsGeneric(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	agent := toolcallv1.NewToolServiceClient(serve(t, NewGRPCServer(New(toolcallv1.NewToolServiceClient(conn), 200*time.Millisecond))))
-	_, err = agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{Name: "search_docs"})
+	iss, err := authtest.NewTestIssuer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := iss.Verifier()
+	p, err := New(toolcallv1.NewToolServiceClient(conn), v, 200*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := toolcallv1.NewToolServiceClient(serve(t, NewGRPCServer(p)))
+	tok, _ := iss.Mint("researcher", "tools:read")
+	_, err = agent.CallTool(bearer(tok), &toolcallv1.CallToolRequest{Name: "search_docs"})
 	if st := status.Convert(err); st.Code() != codes.Unavailable && st.Code() != codes.DeadlineExceeded {
 		t.Fatalf("got %v", err)
 	} else if st.Message() != "upstream_unavailable" && st.Message() != "upstream_timeout" {
 		t.Fatalf("leaked detail: %q", st.Message())
+	}
+}
+
+func TestNewRefusesMissingParts(t *testing.T) {
+	iss, err := authtest.NewTestIssuer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := iss.Verifier()
+	if _, err := New(nil, v, 0); err == nil {
+		t.Error("accepted no upstream")
+	}
+	if _, err := New(toolcallv1.NewToolServiceClient(nil), nil, 0); err == nil {
+		t.Error("accepted no authenticator")
+	}
+}
+
+// Every bad token is refused as Unauthenticated with the lab's reason as the
+// only message, and the tool server never sees the call.
+func TestBadTokensStopAtProxy(t *testing.T) {
+	h := newHarness(t, 0, 0)
+	expired := func() context.Context {
+		c := h.issuer.Claims("writer", "tools:publish")
+		c["exp"] = h.now.Add(-time.Second).Unix()
+		tok, err := h.issuer.Sign(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bearer(tok)
+	}()
+	wrongAud := func() context.Context {
+		c := h.issuer.Claims("writer", "tools:publish")
+		c["aud"] = "some-other-service"
+		tok, _ := h.issuer.Sign(c)
+		return bearer(tok)
+	}()
+	other, _ := authtest.NewTestIssuer(nil)
+	foreignTok, _ := other.Mint("writer", "tools:publish")
+
+	cases := []struct {
+		name string
+		ctx  context.Context
+		want string
+	}{
+		{"no metadata", context.Background(), auth.ReasonMissingToken},
+		{"basic auth", metadata.AppendToOutgoingContext(context.Background(), "authorization", "Basic d3JpdGVy"), auth.ReasonMissingToken},
+		{"two headers", metadata.AppendToOutgoingContext(h.as(t, "writer", "tools:publish"), "authorization", "Bearer x"), auth.ReasonInvalidToken},
+		{"garbage", bearer("not-a-jwt"), auth.ReasonInvalidToken},
+		{"expired", expired, auth.ReasonTokenExpired},
+		{"wrong audience", wrongAud, auth.ReasonWrongAudience},
+		{"foreign issuer key", bearer(foreignTok), auth.ReasonInvalidSignature},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := h.agent.CallTool(tc.ctx, &toolcallv1.CallToolRequest{
+				Name: "publish", Arguments: args(t, map[string]any{"text": "sample injected post"}),
+			})
+			st := status.Convert(err)
+			if st.Code() != codes.Unauthenticated || st.Message() != tc.want {
+				t.Fatalf("got %v %q, want Unauthenticated %q", st.Code(), st.Message(), tc.want)
+			}
+			if _, err := h.agent.ListTools(tc.ctx, &toolcallv1.ListToolsRequest{}); status.Code(err) != codes.Unauthenticated {
+				t.Fatalf("ListTools: %v", err)
+			}
+		})
+	}
+	if n := len(h.upstream.calls()); n != 0 {
+		t.Fatalf("upstream saw %d calls", n)
+	}
+	if len(h.tools.Published()) != 0 {
+		t.Fatal("a bad token reached publish")
+	}
+}
+
+// Without a token, even a malformed request learns nothing about validity.
+func TestAuthBeforeRequestChecks(t *testing.T) {
+	h := newHarness(t, 0, 0)
+	_, err := h.agent.CallTool(context.Background(), &toolcallv1.CallToolRequest{})
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("got %v", err)
 	}
 }

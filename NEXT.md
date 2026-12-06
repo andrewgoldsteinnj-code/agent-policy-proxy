@@ -5,3 +5,5 @@
 - A Kubernetes sidecar manifest next to the Identity Lab's `deploy/kubernetes/`.
 - Swap in the official MCP gRPC transport if it lands in the spec.
 - A check in CI that `gen/` matches `proto/` (needs protoc in CI).
+- JWKS refresh when a token names an unknown `kid` (rate limited), so the proxy survives an issuer key rotation.
+- A small committed agent CLI for the demo (session 4 may need it).

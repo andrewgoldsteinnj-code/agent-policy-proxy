@@ -8,14 +8,14 @@ Built with Claude Code and reviewed by Andrew Goldstein.
 
 ## Status
 
-Session 1 of 4 (see [PROGRESS.md](PROGRESS.md)).
+Session 2 of 4 (see [PROGRESS.md](PROGRESS.md)).
 
 | Piece | State |
 |---|---|
 | gRPC API (`proto/toolcall/v1`) | Done |
 | Sample tool server | Done |
 | Pass-through proxy with size limit, upstream timeout, no token forwarding | Done |
-| Token checks (RS256, JWKS, audience, expiry) | Session 2 |
+| Token checks (RS256, JWKS, issuer, audience, expiry) | Done |
 | Cedar policy, deny reasons, fail-closed audit log, attack table | Session 3 |
 | Docker demo, vulnerability scan, threat model | Session 4 |
 
@@ -39,11 +39,15 @@ go run ./cmd/toolserver &          # sample tools on 127.0.0.1:9101
 go run ./cmd/proxy                 # proxy on 127.0.0.1:9100
 ```
 
+The proxy reads the token issuer's JWKS once at startup. By default it expects the Identity Lab's simulated OIDC issuer (`python -m issuer.server` in that repo, on 127.0.0.1:8001), and tokens minted there work here unchanged. `-jwks-file`, `-issuer` and `-audience` point it elsewhere.
+
 The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are fictional samples.
 
 ## Known limits
 
-- No access control yet: until session 2 and 3 the proxy forwards every well-formed call. Do not use it as a security boundary yet.
+- Authentication only, no authorization yet: any agent with a valid token can call any tool, so the researcher can still `publish`. The Cedar policy comes in session 3. Do not use it as a security boundary yet.
+- The JWKS is read once at startup. If the issuer rotates its key (the lab's issuer does on every restart), restart the proxy. Refresh is in NEXT.md.
+- Tokens come from a simulated issuer with sample agents; no real identity provider is involved.
 - Plaintext gRPC between all parties, bound to 127.0.0.1. mTLS is in NEXT.md.
 - The proxy passes the tool server's own error codes and messages through, because the tool server is trusted in this design.
 - Our own API, not an MCP transport (see above). Agents that speak MCP can't use it directly yet.

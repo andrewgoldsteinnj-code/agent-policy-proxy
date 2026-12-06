@@ -20,3 +20,15 @@ The proxy calls upstream with a fresh context: it keeps the agent's deadline and
 
 ## D7: limits in session 1
 16 KB max message both ways (the lab's `/mcp` limit), 5 second upstream timeout or the agent's own deadline if shorter, empty tool names refused before upstream. Transport failures upstream become a generic `upstream_unavailable` or `upstream_timeout` so connection details don't leak to agents; the tool server's own status codes pass through.
+
+## D8: token checks match the Identity Lab's, reasons included (session 2)
+`internal/auth` accepts only RS256, picks the key by `kid` from the JWKS, and requires `iss`, `aud`, `exp`, `iat` and `sub`, with time checked on an injectable clock and zero leeway (lab D1, D5). It uses the lab's deny reasons (`missing_token`, `invalid_signature`, `wrong_issuer`, `wrong_audience`, `token_expired`, `invalid_token`) so the lab's Sigma rules can read either gate's log. golang-jwt reports a disallowed algorithm as a bad signature; the verifier checks the header's `alg` first so `alg: none` and HS256 are `invalid_token`, as in the lab. The key function also refuses any other algorithm, as a second guard in case the parser options change. Exactly one `authorization` value is accepted; two are `invalid_token`, since a second header is either a mistake or a smuggling attempt.
+
+## D9: every token failure is `Unauthenticated` with only the reason as message
+The agent learns the reason (as the lab's `/call` does) but not the library's detail, which stays on the proxy side. The token is checked before anything else in the request, so an unauthenticated caller learns nothing about whether its request was well formed. `ListTools` needs a valid token too.
+
+## D10: the JWKS must be clean or the proxy won't start
+`ParseJWKS` refuses the whole document if any key is not RSA, has private parts, names another `alg` or a `use` other than `sig`, repeats a `kid`, is under 2048 bits, or has an even or out-of-range exponent. The proxy fetches it once at startup with a 5 second timeout, a 64 KB cap and no redirects, or reads it from a file. No refresh yet (NEXT.md).
+
+## D11: the sample token minter lives in `internal/auth/authtest`
+Tests in more than one package need to mint tokens, so the helper is a package, not a `_test.go` file. It generates its key in memory per run. It is not imported by any binary.
