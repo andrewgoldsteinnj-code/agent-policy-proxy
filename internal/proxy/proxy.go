@@ -1,17 +1,21 @@
 // Package proxy is the policy proxy: it serves ToolService to agents and
-// forwards each call to an upstream ToolService.
+// forwards each allowed call to an upstream ToolService.
 //
-// Every call must carry a valid agent token (session 2). The Cedar policy and
-// the audit log (session 3) plug in at the marked point in CallTool.
+// Every CallTool passes one gate, in this order: token, request shape, Cedar
+// policy, scope, audit line. Each outcome writes exactly one audit line, and
+// a call whose line can't be written is denied (DECISIONS.md D14).
 package proxy
 
 import (
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/audit"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -24,50 +28,83 @@ const DefaultUpstreamTimeout = 5 * time.Second
 // MaxMsgBytes caps request and response size on both sides of the proxy.
 const MaxMsgBytes = 16 * 1024
 
+// Reasons the proxy adds to the auth and policy ones. They match the lab's.
+const (
+	ReasonInvalidRequest   = "invalid_request"
+	ReasonAuditUnavailable = "audit_unavailable"
+	ReasonInternalError    = "internal_error"
+)
+
 // Authenticator turns a bearer token into an identity or an *auth.Error.
 type Authenticator interface {
 	Verify(token string) (auth.Identity, error)
 }
 
-// Proxy implements toolcallv1.ToolServiceServer by forwarding upstream.
+// Policy decides calls and lists an agent's tools.
+type Policy interface {
+	Check(agent, tool string, scopes []string) policy.Decision
+	AllowedTools(agent string) []string
+}
+
+// Auditor writes one audit line; an error means the call must be denied.
+type Auditor interface {
+	Record(agent *string, tool, decision, reason string) error
+}
+
+// Config is what a Proxy needs. Every field but Timeout is required.
+type Config struct {
+	Upstream toolcallv1.ToolServiceClient
+	Authn    Authenticator
+	Policy   Policy
+	Audit    Auditor
+	// Timeout bounds each upstream call; <= 0 means DefaultUpstreamTimeout.
+	Timeout time.Duration
+}
+
+// Proxy implements toolcallv1.ToolServiceServer.
 type Proxy struct {
 	toolcallv1.UnimplementedToolServiceServer
-
-	upstream toolcallv1.ToolServiceClient
-	authn    Authenticator
-	timeout  time.Duration
+	cfg Config
 }
 
-// New returns a proxy that checks tokens with authn and forwards to upstream.
-// timeout <= 0 means DefaultUpstreamTimeout. A nil authn is refused, so the
-// proxy can't be started without token checks by mistake.
-func New(upstream toolcallv1.ToolServiceClient, authn Authenticator, timeout time.Duration) (*Proxy, error) {
-	if upstream == nil || authn == nil {
-		return nil, errors.New("proxy needs an upstream and an authenticator")
+// New returns a Proxy. A missing part is an error, so the proxy can't be
+// started without token checks, policy or audit by mistake.
+func New(cfg Config) (*Proxy, error) {
+	if cfg.Upstream == nil || cfg.Authn == nil || cfg.Policy == nil || cfg.Audit == nil {
+		return nil, errors.New("proxy needs an upstream, an authenticator, a policy and an audit log")
 	}
-	if timeout <= 0 {
-		timeout = DefaultUpstreamTimeout
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = DefaultUpstreamTimeout
 	}
-	return &Proxy{upstream: upstream, authn: authn, timeout: timeout}, nil
+	return &Proxy{cfg: cfg}, nil
 }
 
-// authenticate checks the caller's token. Every failure is Unauthenticated
-// with the deny reason as its only message (DECISIONS.md D9).
-func (p *Proxy) authenticate(ctx context.Context) (auth.Identity, error) {
+// authenticate checks the caller's token and returns the identity, or the
+// deny reason.
+func (p *Proxy) authenticate(ctx context.Context) (auth.Identity, string) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	token, err := auth.TokenFromHeader(md.Get("authorization"))
 	if err == nil {
 		var id auth.Identity
-		if id, err = p.authn.Verify(token); err == nil {
-			return id, nil
+		if id, err = p.cfg.Authn.Verify(token); err == nil {
+			return id, ""
 		}
 	}
 	var ae *auth.Error
 	if errors.As(err, &ae) {
-		return auth.Identity{}, status.Error(codes.Unauthenticated, ae.Reason)
+		return auth.Identity{}, ae.Reason
 	}
-	// Anything unexpected is still a deny, never a pass.
-	return auth.Identity{}, status.Error(codes.Unauthenticated, auth.ReasonInvalidToken)
+	return auth.Identity{}, auth.ReasonInvalidToken // unexpected: still a deny
+}
+
+// deny writes the deny line and returns the status for the agent. If the
+// line can't be written the agent gets audit_unavailable instead.
+func (p *Proxy) deny(agent *string, tool, reason string, code codes.Code) error {
+	if err := p.cfg.Audit.Record(agent, tool, audit.Deny, reason); err != nil {
+		log.Printf("audit write failed: %v", err)
+		return status.Error(codes.Unavailable, ReasonAuditUnavailable)
+	}
+	return status.Error(code, reason)
 }
 
 // upstreamContext starts a fresh outgoing context for the upstream call. It
@@ -79,38 +116,75 @@ func (p *Proxy) upstreamContext(ctx context.Context) (context.Context, context.C
 
 func (p *Proxy) remaining(ctx context.Context) time.Duration {
 	if dl, ok := ctx.Deadline(); ok {
-		if left := time.Until(dl); left < p.timeout {
+		if left := time.Until(dl); left < p.cfg.Timeout {
 			return left
 		}
 	}
-	return p.timeout
+	return p.cfg.Timeout
 }
 
+// ListTools needs a valid token and shows only the tools the caller may
+// call, as the lab's tools/list does. It writes no audit line (lab D18).
 func (p *Proxy) ListTools(ctx context.Context, req *toolcallv1.ListToolsRequest) (*toolcallv1.ListToolsResponse, error) {
-	if _, err := p.authenticate(ctx); err != nil {
-		return nil, err
+	id, reason := p.authenticate(ctx)
+	if reason != "" {
+		return nil, status.Error(codes.Unauthenticated, reason)
+	}
+	allowed := map[string]bool{}
+	for _, t := range p.cfg.Policy.AllowedTools(id.Agent) {
+		allowed[t] = true
 	}
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
-	resp, err := p.upstream.ListTools(uctx, req)
+	resp, err := p.cfg.Upstream.ListTools(uctx, req)
 	if err != nil {
 		return nil, upstreamError(err)
 	}
-	return resp, nil
+	out := &toolcallv1.ListToolsResponse{}
+	for _, t := range resp.GetTools() {
+		if allowed[t.GetName()] {
+			out.Tools = append(out.Tools, t)
+		}
+	}
+	return out, nil
 }
 
-func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (*toolcallv1.CallToolResponse, error) {
-	if _, err := p.authenticate(ctx); err != nil {
-		return nil, err
+// CallTool runs the gate and forwards only an allowed, logged call.
+func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (resp *toolcallv1.CallToolResponse, err error) {
+	tool := req.GetName()
+	defer func() {
+		// Anything unexpected is a logged deny, never a crash or a pass.
+		if r := recover(); r != nil {
+			log.Printf("internal error: %v", r)
+			resp, err = nil, p.deny(nil, tool, ReasonInternalError, codes.Internal)
+		}
+	}()
+
+	id, reason := p.authenticate(ctx)
+	if reason != "" {
+		// No verified identity, so the agent is logged as null (lab D8).
+		return nil, p.deny(nil, tool, reason, codes.Unauthenticated)
 	}
-	if req.GetName() == "" {
-		return nil, status.Error(codes.InvalidArgument, "invalid_request")
+	agent := &id.Agent
+	if tool == "" {
+		return nil, p.deny(agent, tool, ReasonInvalidRequest, codes.InvalidArgument)
 	}
-	// Policy point: session 3 asks Cedar here and writes the audit line.
-	// Until then every call with a valid token is forwarded.
+	d := p.cfg.Policy.Check(id.Agent, tool, id.Scopes)
+	if !d.Allowed {
+		return nil, p.deny(agent, tool, d.Reason, codes.PermissionDenied)
+	}
+	// Second check, outside Cedar (lab D19): the token holds the tool's scope.
+	if needed, ok := policy.Tools[tool]; !ok || !id.HasScope(needed) {
+		return nil, p.deny(agent, tool, policy.ReasonInsufficientScope, codes.PermissionDenied)
+	}
+	if err := p.cfg.Audit.Record(agent, tool, audit.Allow, d.Reason); err != nil {
+		log.Printf("audit write failed: %v", err)
+		return nil, status.Error(codes.Unavailable, ReasonAuditUnavailable)
+	}
+
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
-	resp, err := p.upstream.CallTool(uctx, req)
+	resp, err = p.cfg.Upstream.CallTool(uctx, req)
 	if err != nil {
 		return nil, upstreamError(err)
 	}
