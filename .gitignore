@@ -5,3 +5,5 @@
 *.pem
 *.key
 audit*.jsonl
+demo/build/audio/
+demo/build/timeline.json

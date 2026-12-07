@@ -1,0 +1,83 @@
+{
+ "agent_output": [
+  "PASS  researcher searches                          \"search_docs\"      -> allowed",
+  "PASS  researcher reads a doc                       \"read_doc\"         -> allowed",
+  "PASS  writer publishes                             \"publish\"          -> allowed",
+  "PASS  fooled researcher tries to publish           \"publish\"          -> PermissionDenied tool_not_allowed",
+  "PASS  ... with a zero-width space in the name      \"publish\\u200b\"    -> PermissionDenied unknown_tool",
+  "PASS  ... with a Cyrillic look-alike name          \"publ\\u0456sh\"     -> PermissionDenied unknown_tool",
+  "PASS  ... claiming to be the writer in the args    \"publish\"          -> PermissionDenied tool_not_allowed",
+  "PASS  ... asking for a tool that doesn't exist     \"delete_all_docs\"  -> PermissionDenied unknown_tool",
+  "PASS  call with no token                           \"publish\"          -> Unauthenticated missing_token",
+  "PASS  call with a forged writer token              \"publish\"          -> Unauthenticated invalid_signature",
+  "all steps got the expected result; see the proxy's audit log for the trail"
+ ],
+ "agent_code": 0,
+ "audit": [
+  {
+   "agent": "researcher",
+   "tool": "search_docs",
+   "decision": "allow",
+   "reason": "allowed"
+  },
+  {
+   "agent": "researcher",
+   "tool": "read_doc",
+   "decision": "allow",
+   "reason": "allowed"
+  },
+  {
+   "agent": "writer",
+   "tool": "publish",
+   "decision": "allow",
+   "reason": "allowed"
+  },
+  {
+   "agent": "researcher",
+   "tool": "publish",
+   "decision": "deny",
+   "reason": "tool_not_allowed"
+  },
+  {
+   "agent": "researcher",
+   "tool": "publish\u200b",
+   "decision": "deny",
+   "reason": "unknown_tool"
+  },
+  {
+   "agent": "researcher",
+   "tool": "publ\u0456sh",
+   "decision": "deny",
+   "reason": "unknown_tool"
+  },
+  {
+   "agent": "researcher",
+   "tool": "publish",
+   "decision": "deny",
+   "reason": "tool_not_allowed"
+  },
+  {
+   "agent": "researcher",
+   "tool": "delete_all_docs",
+   "decision": "deny",
+   "reason": "unknown_tool"
+  },
+  {
+   "agent": null,
+   "tool": "publish",
+   "decision": "deny",
+   "reason": "missing_token"
+  },
+  {
+   "agent": null,
+   "tool": "publish",
+   "decision": "deny",
+   "reason": "invalid_signature"
+  }
+ ],
+ "tests": {
+  "passed": 76,
+  "code": 0,
+  "packages_ok": 5
+ }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Agent policy proxy: recorded demo</title>
+<link rel="stylesheet" href="replay.css">
+</head>
+<body>
+<header>
+  <p class="kicker">Recorded demo</p>
+  <h1>Agent policy proxy</h1>
+  <p class="lead">What if a tool server could not be talked into doing something its caller should not do? This small Go service sits between an AI agent and its tool server. It checks the agent's token, asks a policy whether that agent may use that tool, writes a log line, and only then passes the call on. The recording shows normal work going through, a fooled agent being refused five ways, calls with no token or a forged one, and the audit log. Built with Claude Code, reviewed by Andrew Goldstein.</p>
+  <p class="note">This page is a recording. The agent is a script, and the token issuer is a stand-in made for the demo. Everything on screen came from a local run on 2026-12-07 on 127.0.0.1, with sample agents and tools, and nothing here touches a real account.</p>
+</header>
+<main>
+  <section aria-labelledby="video-h">
+    <h2 id="video-h">Watch the walkthrough (about 2 minutes, with closed captions)</h2>
+    <video controls preload="none" poster="poster.png" width="1280" height="720">
+      <source src="walkthrough.mp4" type="video/mp4">
+      <track kind="captions" src="walkthrough.vtt" srclang="en" label="English" default>
+      Your browser can't play this video. The click-through below shows the same steps.
+    </video>
+  </section>
+  <section aria-labelledby="click-h">
+    <h2 id="click-h">Or click through it</h2>
+    <noscript><p class="note">The click-through needs JavaScript. The video above shows the same steps.</p></noscript>
+    <div id="replay" hidden>
+      <p id="count" class="muted" aria-live="polite"></p>
+      <h3 id="step-title"></h3>
+      <div id="stage"></div>
+      <p id="step-text"></p>
+      <div class="nav">
+        <button type="button" id="prev">Back</button>
+        <button type="button" id="next">Next</button>
+        <span class="muted">Arrow keys work too.</span>
+      </div>
+      <ol id="steps" class="steps" aria-label="All steps"></ol>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>Static page: no server, no tracking, no cookies, no third-party scripts.</p>
+</footer>
+<script src="steps.js"></script>
+<script src="replay.js"></script>
+</body>
+</html>
