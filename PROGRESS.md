@@ -38,3 +38,6 @@
 
 ## Plan
 All four planned sessions are done. Further ideas are in NEXT.md.
+
+## Dec 7: local check
+- Added `scripts/check.sh` (copied from agent-identity-lab) and `.appsec-check.env`: tests (`go vet`, `go test -race`), gitleaks, OSV-Scanner on `go.mod`, and Semgrep, on the developer machine. Run in a cloud sandbox: tests and gitleaks pass; the OSV and Semgrep stages could not run there (no route to api.osv.dev, no Docker), so run `scripts/check.sh` on a normal machine before merging. CI is unchanged.
