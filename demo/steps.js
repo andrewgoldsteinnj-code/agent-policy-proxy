@@ -43,7 +43,7 @@ window.DEMO = {
    "title": "4. One audit line per call",
    "caption": "Every call, allowed or refused, leaves one log line with who, which tool, the decision and the reason.",
    "detail": "The allow line is written before the call is forwarded. If it can't be written, the call is refused.",
-   "narration": "Every call leaves one line in the audit log, with who called, which tool, the decision, and the reason. The allow line is written before the call is passed on, and if it cannot be written, the call is refused."
+   "narration": "Every call leaves one line in the audit log, with who called, which tool, the decision and the reason. The allow line is written before the call goes through, and if it cannot be written, the call is refused."
   },
   {
    "id": "evidence",
@@ -65,7 +65,7 @@ window.DEMO = {
     "The demo issuer hands a token to anyone who can reach it. It is not an identity provider.",
     "The video shows one local run with sample agents and tools."
    ],
-   "narration": "The interface is shaped after the Model Context Protocol, but it is not the official gRPC transport. The demo issuer hands out tokens to anyone who can reach it, so it is not an identity provider. This is one local run with sample agents and tools."
+   "narration": "The interface is shaped after the Model Context Protocol, but it is not the official gRPC transport. The demo issuer hands tokens to anyone who can reach it, so it is not an identity provider. The voice is synthetic."
   }
  ]
 };
