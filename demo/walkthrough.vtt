@@ -1,0 +1,93 @@
+WEBVTT
+
+1
+00:00:00.150 --> 00:00:06.950
+What if a tool server could not be talked into
+doing something its caller should not do?
+
+2
+00:00:06.950 --> 00:00:12.150
+This small Go service sits between an AI
+agent and its tool server.
+
+3
+00:00:12.150 --> 00:00:22.550
+It checks the agent's token, asks a policy whether that agent may use
+that tool, writes a log line, and only then passes the call on.
+
+4
+00:00:22.550 --> 00:00:25.750
+If it cannot decide, the answer is no.
+
+5
+00:00:26.651 --> 00:00:27.851
+First, normal work.
+
+6
+00:00:27.851 --> 00:00:32.251
+The researcher searches and reads a
+document, and the writer publishes.
+
+7
+00:00:32.251 --> 00:00:37.051
+The policy allows each of these, so
+the proxy passes them on.
+
+8
+00:00:37.956 --> 00:00:42.356
+Now the researcher plays an agent that
+was fooled into publishing.
+
+9
+00:00:42.356 --> 00:00:55.156
+It tries the plain call, then a name with a hidden character, a name with a look-alike
+letter, a call claiming to be the writer, and a tool that does not exist.
+
+10
+00:00:55.156 --> 00:00:56.756
+Every one is refused.
+
+11
+00:00:57.667 --> 00:01:04.867
+Last, a call with no token is refused, and so is
+a call with a forged writer token.
+
+12
+00:01:04.867 --> 00:01:08.467
+Tokens are checked before the
+policy is even asked.
+
+13
+00:01:09.371 --> 00:01:16.971
+Every call leaves one line in the audit log, with who
+called, which tool, the decision, and the reason.
+
+14
+00:01:16.971 --> 00:01:25.371
+The allow line is written before the call is passed on, and
+if it cannot be written, the call is refused.
+
+15
+00:01:26.275 --> 00:01:34.675
+The Go tests passed in the run that made this video, and
+every line on screen came from running the code.
+
+16
+00:01:34.675 --> 00:01:40.675
+The agent is a script, and the token
+issuer is a stand-in for the demo.
+
+17
+00:01:41.587 --> 00:01:48.387
+The interface is shaped after the Model Context
+Protocol, but it is not the official gRPC transport.
+
+18
+00:01:48.387 --> 00:01:55.987
+The demo issuer hands out tokens to anyone who can
+reach it, so it is not an identity provider.
+
+19
+00:01:55.987 --> 00:01:59.987
+This is one local run with
+sample agents and tools.

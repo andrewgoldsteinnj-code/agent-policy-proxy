@@ -41,3 +41,6 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 
 ## Dec 7: local check
 - Added `scripts/check.sh` (copied from agent-identity-lab) and `.appsec-check.env`: tests (`go vet`, `go test -race`), gitleaks, OSV-Scanner on `go.mod`, and Semgrep, on the developer machine. Run in a cloud sandbox: tests and gitleaks pass; the OSV and Semgrep stages could not run there (no route to api.osv.dev, no Docker), so run `scripts/check.sh` on a normal machine before merging. CI is unchanged.
+
+## Dec 7: recorded demo (D20)
+- Added `demo/`: a video of about 2 minutes with closed captions (a second copy has the captions burned in) and a click-through page. It shows normal calls allowed, five refused attempts by a fooled researcher, a call with no token and one with a forged token, and the audit trail. 76 Go tests (counting subtests) passed during the capture. No voice yet.
