@@ -37,7 +37,8 @@ EXPECTED = {
 }
 # Words the word list lacks, respelled with words it has.
 # A value that starts with "=" is raw phonemes (Kokoro's own alphabet: A is the vowel in "day", I the vowel in "my").
-RESPELL = {"priya": "=pɹˈiə", "ai": "=ˌA ˈI", "kokoro": "koh koh roh", "aws": "=ˌA dˈʌbəlyˌu ˈɛs"}
+RESPELL = {"priya": "=pɹˈiə", "ai": "=ˌA ˈI", "kokoro": "koh koh roh", "aws": "=ˌA dˈʌbəlyˌu ˈɛs",
+           "dns": "=dˌi ˌɛn ˈɛs", "grpc": "=ʤˌi ɑɹpˌi sˈi", "localhost": "=lˈOkᵊlhˌOst", "verified": "=vˈɛɹɪfˌId", "forged": "=fˈɔɹʤd"}
 VOICELESS = set("pktfsθʃʧh")
 
 HERE = Path(__file__).resolve().parent
