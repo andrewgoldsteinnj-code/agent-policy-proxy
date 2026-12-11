@@ -92,3 +92,7 @@ The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are 
 - The demo issuer hands a token for any sample agent to anyone who can reach it. It is a stand-in, not an identity provider.
 - CI is set up but could not run while this was built (account billing), and `govulncheck` is run by hand, not in CI. Results in the PRs are from local runs.
 - Generated code in `gen/` was produced with the `protoc` bundled in `grpcio-tools` 1.86.0 (libprotoc 35.1), because the protoc release downloads were not reachable from the build sandbox. Same compiler, different packaging.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
