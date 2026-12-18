@@ -1,6 +1,6 @@
 # One image with all four binaries. Lab use only: no secrets; keys are made at runtime.
 # Build stage: the official Go image, pinned by tag (Dependabot keeps it current).
-FROM golang:1.27.4 AS build
+FROM golang:1.27.5 AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath GOTOOLCHAIN=local
 COPY go.mod go.sum ./
