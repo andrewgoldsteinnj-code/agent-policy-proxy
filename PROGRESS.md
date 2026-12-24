@@ -44,3 +44,6 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 
 ## Dec 7: recorded demo (D20)
 - Added `demo/`: a video of about 2 minutes with closed captions (a second copy has the captions burned in) and a click-through page. It shows normal calls allowed, five refused attempts by a fooled researcher, a call with no token and one with a forged token, and the audit trail. 76 Go tests (counting subtests) passed during the capture. No voice yet.
+
+## 2026-12-16: portfolio wording cleanup
+- Removed billing and sandbox detail from the README limits.
