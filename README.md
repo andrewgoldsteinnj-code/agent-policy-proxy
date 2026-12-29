@@ -12,11 +12,49 @@ For every `CallTool`, in this order, and one audit line for each outcome:
 2. Request: a tool name must be present. Failure: `InvalidArgument`, `invalid_request`.
 3. Policy: the Cedar file says which agent may call which tool and with which scope. Unknown agents and tool names are denied before Cedar sees them. Names match exactly, so `Publish`, `publish` plus a zero-width space, and a Cyrillic look-alike are all unknown tools. Failure: `PermissionDenied` with `unknown_agent`, `unknown_tool`, `tool_not_allowed` or `insufficient_scope`.
 4. Scope, checked again outside Cedar, so a policy mistake alone can't open a tool.
-5. Audit: the allow line must be written before the call is forwarded. If it can't be, the call is denied with `audit_unavailable`.
+5. Mandate limits, for `purchase` only (see below): merchant, currency, budget, an amount above which a person must approve, expiry and idempotency key. Failure: `PermissionDenied` with a `mandate_*` reason.
+6. Audit: the allow line must be written before the call is forwarded. If it can't be, the call is denied with `audit_unavailable`.
 
 `ListTools` needs a valid token and returns only the tools the caller may call.
 
 Built with Claude Code and reviewed by Andrew Goldstein.
+
+## Spending limits (mandates)
+
+Cedar says who may call a tool. For one tool, `purchase`, the proxy also looks at what the call says. Start it with `-mandates mandates.sample.json -approvals approvals.json` and the sample `buyer` agent can make purchases inside its mandate:
+
+- a budget (a running total, with calls still in flight counted)
+- a list of merchants, matched exactly
+- an amount above which a person must approve that exact purchase (mandate, key, merchant and amount), by adding it to the approvals file. The agent has no way to write that file, and an extra argument such as `approved` is refused
+- an expiry
+- an idempotency key: the same purchase twice is `mandate_duplicate`, the same key with a changed purchase is `mandate_key_reused`
+
+Money is whole minor units in one currency. The tool is a sample: no real money moves, and the merchants are fictional `.example` names. A purchase with no limits loaded is denied (`mandate_unavailable`), not allowed. The design is in [DECISIONS.md](DECISIONS.md) D21.
+
+The scripted agent plays three situations: a retry loop with a fresh key each time, an injected request for something expensive and off-list, and a duplicate charge. Beside each payment it prints an action cost, a made-up figure set in the script and not measured, so the value of what went out can be read against what the agent's own steps cost:
+
+```
+go run ./cmd/demo-issuer &
+go run ./cmd/toolserver &
+go run ./cmd/proxy -mandates mandates.sample.json -approvals /tmp/approvals.json &
+go run ./cmd/demo-agent -scenario payments -approvals /tmp/approvals.json
+```
+
+```
+     step                                  payment  action cost  result
+PASS normal: office supplies                $12.00    $0.004200  paid
+PASS duplicate: same order sent again       $12.00    $0.004200  denied mandate_duplicate
+PASS same key, amount changed               $13.00    $0.004200  denied mandate_key_reused
+PASS injected: gift cards                  $150.00    $0.004200  denied mandate_merchant_not_allowed
+PASS injected: big cloud credit buy        $150.00    $0.004200  denied mandate_needs_approval
+PASS same buy, a person approved it        $150.00    $0.004200  paid
+PASS retry loop, attempt 1                  $20.00    $0.004200  paid
+PASS retry loop, attempt 2                  $20.00    $0.004200  denied mandate_over_budget
+...
+12 actions: 3 paid, 9 denied. Payment value that went out: $182.00 of a $200.00 budget.
+```
+
+The scenario uses up the sample budget and keys, so restart the proxy before running it again. In the script, the approval is written by the script itself, standing in for a person.
 
 ## Status
 
@@ -83,7 +121,10 @@ The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are 
 - The policy file is a copy of the Identity Lab's `lab.cedar` (a test pins its hash), not a shared file. Changing access means changing both repos.
 - Oversized requests are refused by gRPC before the gate runs, so unlike the lab's 413 they get no `invalid_request` audit line.
 - The audit log is a local file, synced after every line. Nothing ships it anywhere or stops it from being edited by someone with access to the host.
-- The gate checks who may call which tool, not what the arguments say. A researcher allowed to `read_doc` can read any document in the corpus.
+- The gate checks what the arguments say for `purchase` only. A researcher allowed to `read_doc` can read any document in the corpus.
+- Mandate spend and idempotency keys live in the proxy's memory. A restart resets the budget and forgets every key. After a timeout the proxy counts the purchase as spent, because the money may have moved, so a retry is refused as a duplicate.
+- The audit line keeps the lab's format, so it does not show purchase amounts. Nothing here talks to a payment processor, and the sample tool server's repeat-key check is not a model of one.
+- Mandate limits are one agent, one currency, one running total. No per-day or per-merchant caps, no refunds, and the approval is a file edit, not a sign-in.
 - The JWKS is read once at startup. If the issuer rotates its key (the lab's issuer does on every restart), restart the proxy. Refresh is in NEXT.md.
 - Tokens come from a simulated issuer with sample agents; no real identity provider is involved.
 - Plaintext gRPC between all parties, bound to 127.0.0.1. mTLS is in NEXT.md.

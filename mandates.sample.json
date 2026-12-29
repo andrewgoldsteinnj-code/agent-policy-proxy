@@ -1,0 +1,13 @@
+{
+  "mandates": [
+    {
+      "id": "m-sample-buyer",
+      "agent": "buyer",
+      "currency": "USD",
+      "budget_minor": 20000,
+      "merchants": ["cloud-credits.example", "office-supplies.example"],
+      "approval_above_minor": 5000,
+      "expires_at": "2027-12-31T00:00:00Z"
+    }
+  ]
+}

@@ -24,6 +24,7 @@ import (
 var agentScopes = map[string][]string{
 	"researcher": {"tools:read"},
 	"writer":     {"tools:publish"},
+	"buyer":      {"tools:read", "payments:spend"}, // used only when the proxy runs with -mandates
 }
 
 func main() {

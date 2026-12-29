@@ -91,3 +91,29 @@ func TestArgumentChecks(t *testing.T) {
 		t.Fatal("a look-alike name reached publish")
 	}
 }
+
+func TestPurchaseRecordsOnceAndRefusesReusedKey(t *testing.T) {
+	s, err := NewServer(SampleCorpus())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(m map[string]any) error {
+		a, _ := structpb.NewStruct(m)
+		_, err := s.CallTool(context.Background(), &toolcallv1.CallToolRequest{Name: "purchase", Arguments: a})
+		return err
+	}
+	good := map[string]any{"merchant": "office-supplies.example", "currency": "USD", "amount_minor": 1200, "idempotency_key": "order-0001-a"}
+	if err := call(good); err != nil {
+		t.Fatal(err)
+	}
+	if status.Code(call(good)) != codes.AlreadyExists {
+		t.Error("reused key accepted")
+	}
+	bad := map[string]any{"merchant": "office-supplies.example", "currency": "USD", "amount_minor": 12.5, "idempotency_key": "order-0002-a"}
+	if status.Code(call(bad)) != codes.InvalidArgument {
+		t.Error("fractional amount accepted")
+	}
+	if p := s.Purchases(); len(p) != 1 || p[0].AmountMinor != 1200 {
+		t.Errorf("%+v", p)
+	}
+}

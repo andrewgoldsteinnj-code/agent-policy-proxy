@@ -47,3 +47,10 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 
 ## 2026-12-16: portfolio wording cleanup
 - Removed billing and sandbox detail from the README limits.
+
+## 2026-12-29: mandate limits for purchases (D21)
+- `internal/mandate`: budget with in-flight holds, merchant list, approval line, expiry, idempotency keys, strict config and approvals files. Standard library only.
+- `purchase` tool in the sample tool server, `payments.cedar` for a sample `buyer` agent, and a proxy step after the scope check. A purchase with no limits loaded is denied.
+- `demo-agent -scenario payments`: retry loop, injected expensive task, duplicate charge, with a made-up action cost beside each payment. Run by hand against local binaries: 12 of 12 steps as expected.
+- Mutation checks: 13 of 14 changes failed tests. The one that did not (dropping the argument-count check) is covered by the per-name check after it.
+- Left out on purpose: tamper-evident audit log, threat-warning feed, browser playground (NEXT.md).

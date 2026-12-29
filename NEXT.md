@@ -12,3 +12,7 @@
 - Ship the audit log off the host (syslog or OpenTelemetry) so the host can't quietly edit it.
 - Run the shared appsec-pipeline workflow here (gitleaks, OSV on go.mod, Semgrep p/golang) once CI can run.
 - Rate limiting per agent.
+- Mandates: keep spend and idempotency keys across restarts (a small file or a database), with a test that kills the proxy mid-run.
+- Mandates: put amounts in a second, tamper-evident log without changing the lab-format audit line.
+- Mandates: per-day and per-merchant caps, several currencies, and a person signing approvals instead of editing a file.
+- Mandates: a browser playground for the three scenarios (demo 3 in the portfolio plan).
