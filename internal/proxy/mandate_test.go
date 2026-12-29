@@ -263,3 +263,20 @@ func TestUpstreamTimeoutKeepsTheSpendCounted(t *testing.T) {
 	}
 	wantStatus(t, h.buy(t, ctx, "office-supplies.example", 4000, "order-0010-a"), codes.PermissionDenied, "mandate_duplicate")
 }
+
+func TestOutcomeFromUpstreamError(t *testing.T) {
+	cases := map[codes.Code]mandate.Outcome{
+		codes.InvalidArgument: mandate.Refused, codes.NotFound: mandate.Refused, codes.AlreadyExists: mandate.Refused,
+		codes.PermissionDenied: mandate.Refused, codes.FailedPrecondition: mandate.Refused,
+		codes.DeadlineExceeded: mandate.Unknown, codes.Unavailable: mandate.Unknown, codes.Internal: mandate.Unknown,
+		codes.Unknown: mandate.Unknown, codes.Canceled: mandate.Unknown, codes.ResourceExhausted: mandate.Unknown,
+	}
+	for c, want := range cases {
+		if got := outcome(status.Error(c, "x")); got != want {
+			t.Errorf("%v: got %v want %v", c, got, want)
+		}
+	}
+	if outcome(nil) != mandate.Accepted {
+		t.Error("nil")
+	}
+}

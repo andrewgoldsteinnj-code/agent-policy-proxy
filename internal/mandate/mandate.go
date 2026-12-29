@@ -21,8 +21,6 @@ import (
 	"regexp"
 	"sync"
 	"time"
-
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // Tool is the one tool these limits guard.
@@ -191,8 +189,7 @@ type request struct {
 
 var purchaseArgs = map[string]bool{"merchant": true, "currency": true, "amount_minor": true, "idempotency_key": true}
 
-func parseArgs(args *structpb.Struct) (request, bool) {
-	f := args.GetFields()
+func parseArgs(f map[string]any) (request, bool) {
 	if len(f) != len(purchaseArgs) {
 		return request{}, false // missing or extra
 	}
@@ -202,11 +199,8 @@ func parseArgs(args *structpb.Struct) (request, bool) {
 		}
 	}
 	str := func(name string) (string, bool) {
-		s, ok := f[name].GetKind().(*structpb.Value_StringValue)
-		if !ok {
-			return "", false
-		}
-		return s.StringValue, true
+		s, ok := f[name].(string)
+		return s, ok
 	}
 	var r request
 	var ok bool
@@ -219,11 +213,12 @@ func parseArgs(args *structpb.Struct) (request, bool) {
 	if r.key, ok = str("idempotency_key"); !ok || !keyPattern.MatchString(r.key) {
 		return request{}, false
 	}
-	n, isNum := f["amount_minor"].GetKind().(*structpb.Value_NumberValue)
-	if !isNum || n.NumberValue != math.Trunc(n.NumberValue) || n.NumberValue < 1 || n.NumberValue > MaxAmountMinor {
+	// Arguments arrive as decoded JSON, where every number is a float64.
+	n, isNum := f["amount_minor"].(float64)
+	if !isNum || n != math.Trunc(n) || n < 1 || n > MaxAmountMinor {
 		return request{}, false
 	}
-	r.amount = int64(n.NumberValue)
+	r.amount = int64(n)
 	return r, true
 }
 
@@ -236,9 +231,10 @@ type Hold struct {
 	done bool
 }
 
-// Reserve checks a purchase against the agent's mandate. It returns a Hold
+// Reserve checks a purchase against the agent's mandate. args are the call's
+// arguments as decoded JSON (strings and float64 numbers). It returns a Hold
 // and "" if the purchase fits, or a nil Hold and the deny reason.
-func (l *Limiter) Reserve(agent string, args *structpb.Struct) (*Hold, string) {
+func (l *Limiter) Reserve(agent string, args map[string]any) (*Hold, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 

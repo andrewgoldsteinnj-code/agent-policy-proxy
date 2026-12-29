@@ -7,8 +7,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // Everything here is made up: agents, merchants, keys and amounts.
@@ -40,18 +38,15 @@ func newLimiter(t *testing.T, ap Approvals, ms ...Mandate) (*Limiter, *clock) {
 	return l, c
 }
 
-func buy(t *testing.T, merchant string, amount any, key string) *structpb.Struct {
+func buy(t *testing.T, merchant string, amount any, key string) map[string]any {
 	t.Helper()
-	s, err := structpb.NewStruct(map[string]any{
-		"merchant": merchant, "currency": "USD", "amount_minor": amount, "idempotency_key": key,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if n, ok := amount.(int); ok {
+		amount = float64(n) // decoded JSON numbers are float64
 	}
-	return s
+	return map[string]any{"merchant": merchant, "currency": "USD", "amount_minor": amount, "idempotency_key": key}
 }
 
-func reserve(t *testing.T, l *Limiter, a *structpb.Struct) (*Hold, string) {
+func reserve(t *testing.T, l *Limiter, a map[string]any) (*Hold, string) {
 	t.Helper()
 	return l.Reserve("buyer", a)
 }
@@ -76,7 +71,7 @@ func TestWithinLimitsIsHeldThenCommitted(t *testing.T) {
 func TestDenyReasons(t *testing.T) {
 	cases := []struct {
 		name string
-		args *structpb.Struct
+		args map[string]any
 		want string
 	}{
 		{"merchant not on the list", buy(t, "gift-cards.example", 100, "key-00000002"), ReasonMerchantNotAllow},
@@ -106,17 +101,16 @@ func TestDenyReasons(t *testing.T) {
 
 func TestArgumentShape(t *testing.T) {
 	l, _ := newLimiter(t, nil)
-	good := map[string]any{"merchant": "office-supplies.example", "currency": "USD", "amount_minor": 100, "idempotency_key": "key-00000020"}
-	mk := func(edit func(map[string]any)) *structpb.Struct {
+	good := map[string]any{"merchant": "office-supplies.example", "currency": "USD", "amount_minor": float64(100), "idempotency_key": "key-00000020"}
+	mk := func(edit func(map[string]any)) map[string]any {
 		m := map[string]any{}
 		for k, v := range good {
 			m[k] = v
 		}
 		edit(m)
-		s, _ := structpb.NewStruct(m)
-		return s
+		return m
 	}
-	bad := map[string]*structpb.Struct{
+	bad := map[string]map[string]any{
 		"extra field":      mk(func(m map[string]any) { m["approved"] = true }),
 		"missing key":      mk(func(m map[string]any) { delete(m, "idempotency_key") }),
 		"missing amount":   mk(func(m map[string]any) { delete(m, "amount_minor") }),
@@ -139,7 +133,7 @@ func TestArgumentShape(t *testing.T) {
 
 func TestWrongCurrency(t *testing.T) {
 	l, _ := newLimiter(t, nil)
-	a, _ := structpb.NewStruct(map[string]any{"merchant": "office-supplies.example", "currency": "EUR", "amount_minor": 100, "idempotency_key": "key-00000030"})
+	a := map[string]any{"merchant": "office-supplies.example", "currency": "EUR", "amount_minor": float64(100), "idempotency_key": "key-00000030"}
 	if _, why := l.Reserve("buyer", a); why != ReasonWrongCurrency {
 		t.Fatalf("got %q", why)
 	}

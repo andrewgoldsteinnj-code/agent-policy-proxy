@@ -56,6 +56,10 @@ PASS retry loop, attempt 2                  $20.00    $0.004200  denied mandate_
 
 The scenario uses up the sample budget and keys, so restart the proxy before running it again. In the script, the approval is written by the script itself, standing in for a person.
 
+### Playground
+
+[`playground/`](playground/index.html) is a static page that runs the same mandate code in the browser, compiled to WebAssembly: pick a situation (retry loop, injected expensive task, duplicate charge, timeout then retry, expired mandate), edit the mandate or the attempts, and see each result with the deny reason. It has no network calls, no storage and a strict content security policy. The tool server and the approving person are simulated, and the action cost is a made-up constant. Serve the folder with any static server, for example `python3 -m http.server -d playground`. `scripts/build-playground.sh` rebuilds `playground.wasm`, and a test fails if the committed copy differs from the source (DECISIONS D22).
+
 ## Status
 
 v0.1: all four planned sessions done (see [PROGRESS.md](PROGRESS.md)). Threats and gaps are in [THREAT_MODEL.md](THREAT_MODEL.md); how the AI was controlled is in [HOW_THIS_WAS_BUILT.md](HOW_THIS_WAS_BUILT.md).
