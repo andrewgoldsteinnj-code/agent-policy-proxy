@@ -71,3 +71,8 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 - Mutation checks: 19 changes, 1 survived (equivalent: the feed's size check is repeated on the bytes read). Two real gaps found and given tests (absolute TTL cap, extension when the table is full).
 - Not done: a real transport, a real honeypot publisher, and the default (block or alert) is still the user's call.
 
+
+## 2026-12-29: playground phone layout, dark Run button, credit line
+- `playground/playground.css`: below 40rem the results table scrolls sideways instead of squeezing; in dark mode the Run button text is dark so it reads on the light accent. Both were fixed only on the hosted copy; the source now matches.
+- `playground/index.html`: dropped "reviewed by Andrew Goldstein" from the page until the user has read it. The README line stays.
+- Checked in Chromium at 375 px wide in dark mode: page does not overflow, table scrolls, Run text is rgb(15, 19, 24) on rgb(121, 184, 255), no console errors.
