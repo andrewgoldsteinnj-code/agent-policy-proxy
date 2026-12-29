@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Agent spending limits: playground</title>
+<link rel="stylesheet" href="playground.css">
+</head>
+<body>
+<header>
+  <p class="kicker">Playground</p>
+  <h1>Agent spending limits</h1>
+  <p class="lead">An AI agent that can buy things needs more than a yes or no on the tool. This page lets you change the limits on one sample agent (a budget, a merchant list, an amount a person must approve, an expiry) and watch what happens to a list of purchase attempts.</p>
+  <p class="note">The checks run the proxy's own Go code, compiled to WebAssembly and running in your browser. Nothing is sent anywhere, and nothing is stored. The tool server, the person who approves and the payment are all simulated: no real money, merchants are made-up <code>.example</code> names, and the action cost is a made-up figure per step. Built with Claude Code and reviewed by Andrew Goldstein.</p>
+</header>
+<main>
+  <noscript><p class="note">This page needs JavaScript and WebAssembly to run the checks.</p></noscript>
+  <section aria-labelledby="pick-h">
+    <h2 id="pick-h">1. Pick a situation</h2>
+    <div id="presets" class="presets" role="group" aria-label="Situations"></div>
+    <p id="preset-text" class="muted"></p>
+  </section>
+  <section aria-labelledby="edit-h">
+    <h2 id="edit-h">2. Change anything you like</h2>
+    <div class="grid">
+      <div>
+        <label for="mandates">Mandate (the limits, as JSON). Amounts are in cents.</label>
+        <textarea id="mandates" rows="14" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label for="steps">Purchase attempts, in order. <code>approve: true</code> means a person approves that exact purchase first. <code>upstream</code> is what the pretend tool server does: <code>ok</code>, <code>refused</code> or <code>timeout</code>.</label>
+        <textarea id="steps" rows="14" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <label for="now">The proxy's clock (a mandate stops working at its expiry time)</label>
+    <input id="now" type="text" spellcheck="false" autocomplete="off">
+    <p><button id="run" type="button" disabled>Run the attempts</button> <span id="status" class="muted" role="status"></span></p>
+  </section>
+  <section aria-labelledby="out-h">
+    <h2 id="out-h">3. What the proxy did</h2>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div id="summary" class="summary" hidden>
+      <div class="bar" aria-hidden="true"><span id="bar-fill"></span></div>
+      <p id="summary-text"></p>
+    </div>
+    <table id="results" hidden>
+      <thead><tr><th>#</th><th>Attempt</th><th>Merchant</th><th class="num">Amount</th><th>Result</th><th class="num">Spent so far</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="why" class="muted"></p>
+  </section>
+  <section aria-labelledby="lim-h">
+    <h2 id="lim-h">What this does not show</h2>
+    <ul>
+      <li>It is one agent, one currency and one running total. The real proxy keeps the total in memory, so a restart gives the budget back.</li>
+      <li>The person who approves is a flag on the attempt. In the proxy it is a file someone edits, not a sign-in.</li>
+      <li>After a timeout the purchase counts as spent, because the money may have moved. A retry is then refused as a duplicate.</li>
+      <li>The Cedar check on who may call the tool, the token check and the audit log are in the proxy, not on this page.</li>
+    </ul>
+  </section>
+</main>
+<script src="wasm_exec.js"></script>
+<script src="playground.js"></script>
+</body>
+</html>

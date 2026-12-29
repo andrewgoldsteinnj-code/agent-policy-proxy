@@ -21,7 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // DefaultUpstreamTimeout bounds each forwarded call.
@@ -56,7 +55,7 @@ type Auditor interface {
 // Limiter checks what a purchase says against the agent's mandate. It returns
 // a hold on the budget, or a deny reason.
 type Limiter interface {
-	Reserve(agent string, args *structpb.Struct) (*mandate.Hold, string)
+	Reserve(agent string, args map[string]any) (*mandate.Hold, string)
 }
 
 // Config is what a Proxy needs. Every field but Timeout and Limits is required.
@@ -197,7 +196,7 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 			return nil, p.deny(agent, tool, mandate.ReasonUnavailable, codes.PermissionDenied)
 		}
 		var why string
-		if hold, why = p.cfg.Limits.Reserve(id.Agent, req.GetArguments()); why != "" {
+		if hold, why = p.cfg.Limits.Reserve(id.Agent, req.GetArguments().AsMap()); why != "" {
 			return nil, p.deny(agent, tool, why, codes.PermissionDenied)
 		}
 	}
@@ -212,30 +211,26 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
 	resp, err = p.cfg.Upstream.CallTool(uctx, req)
-	settle(hold, err)
+	hold.Settle(outcome(err))
 	if err != nil {
 		return nil, upstreamError(err)
 	}
 	return resp, nil
 }
 
-// settle finishes a hold after the upstream call. The budget is given back
-// only when the tool server clearly refused the purchase. If the outcome is
-// unknown (timeout, dropped connection) the money may have moved, so it stays
-// counted and the key stays used: a retry is a duplicate, not a second charge.
-func settle(h *mandate.Hold, err error) {
-	if h == nil {
-		return
+// outcome sorts an upstream error into what it means for a held budget. Only
+// codes where the tool server clearly refused the purchase give the budget
+// back; a timeout or a dropped connection leaves it counted (D21).
+func outcome(err error) mandate.Outcome {
+	if err == nil {
+		return mandate.Accepted
 	}
-	if err != nil {
-		switch status.Code(err) {
-		case codes.InvalidArgument, codes.NotFound, codes.PermissionDenied,
-			codes.FailedPrecondition, codes.OutOfRange, codes.AlreadyExists, codes.Unauthenticated:
-			h.Release()
-			return
-		}
+	switch status.Code(err) {
+	case codes.InvalidArgument, codes.NotFound, codes.PermissionDenied,
+		codes.FailedPrecondition, codes.OutOfRange, codes.AlreadyExists, codes.Unauthenticated:
+		return mandate.Refused
 	}
-	h.Commit()
+	return mandate.Unknown
 }
 
 // forward derives the upstream context and also stops the upstream call if the

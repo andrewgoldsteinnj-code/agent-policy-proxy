@@ -54,3 +54,7 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 - `demo-agent -scenario payments`: retry loop, injected expensive task, duplicate charge, with a made-up action cost beside each payment. Run by hand against local binaries: 12 of 12 steps as expected.
 - Mutation checks: 13 of 14 changes failed tests. The one that did not (dropping the argument-count check) is covered by the per-name check after it.
 - Left out on purpose: tamper-evident audit log, threat-warning feed, browser playground (NEXT.md).
+
+## 2026-12-29: browser playground (D22)
+- `playground/`: static page running the real mandate code as WebAssembly, five situations, editable mandate and attempts, deny reasons explained. Checked in Chromium with Playwright: all five situations give the expected results, bad JSON shows an error, no console output or failed requests.
+- `internal/mandate` lost its protobuf import (arguments are decoded JSON; `Hold.Settle(Outcome)`), which cut the wasm from 8.5 MB to 5 MB. `internal/playground` and `cmd/playground-wasm` are new. A test fails if the committed wasm differs from the source.
