@@ -32,9 +32,17 @@ A tool server whose tools have side effects (here, `publish`). The proxy decides
 | T12 | A slow tool server ties up the proxy | Per-call upstream timeout | `TestUpstreamTimeout` |
 | T13 | Discovery: listing tools to find a way in | `ListTools` needs a token and shows only the caller's tools | `TestListToolsShowsOnlyAllowedTools` |
 | T14 | A hostile JWKS (weak or private keys) | Whole JWKS refused at startup | `auth.TestParseJWKSRefusesBadKeys` |
+| T15 | A fooled agent buys from a merchant its owner never chose, or spends more than it was given | Mandate limits after Cedar: merchant list, budget with in-flight holds (D21) | `mandate.TestDenyReasons`, `TestInjectedExpensiveTask` |
+| T16 | A retry loop with a new idempotency key each time keeps paying | The budget is the cap. The loop stops at it, and the audit log shows each refused try | `mandate.TestRetryLoopStopsAtBudget`, `TestRetryLoopStopsAtBudgetThroughTheProxy` |
+| T17 | The same purchase sent twice charges twice | The idempotency key is remembered. Same purchase is `mandate_duplicate`, a changed one `mandate_key_reused` | `TestDuplicateChargeCaught` |
+| T18 | The agent approves its own big purchase, or reuses an approval | Approvals come from a file only a person edits. Each names the mandate, key, merchant and amount. Any extra argument is refused | `TestMandateDenies`, `mandate.TestApprovalIsForOnePurchase` |
+| T19 | A purchase after the mandate has expired | Expiry is checked first, with the proxy's clock | `mandate.TestExpiryIsExact` |
+| T20 | A purchase tool is allowed but no limits are loaded | The proxy denies a purchase it can't check (`mandate_unavailable`) | `TestPurchaseWithoutLimitsIsRefused` |
 
 ## Not covered (known gaps)
-- **What the arguments say.** An agent allowed `read_doc` can read every document, and an allowed `publish` can post anything. Content checks belong in the tool or in argument-level policy (NEXT.md).
+- **What the arguments say, except for `purchase`.** Mandate limits (D21) check a purchase's merchant, amount, currency and key. An agent allowed `read_doc` can still read every document, and an allowed `publish` can post anything. Content checks for those belong in the tool or in argument-level policy (NEXT.md).
+- **Spend memory.** Budget and idempotency keys are kept in the proxy's memory. A restart gives the budget back and forgets every key. The tool server in the demo also refuses a repeated key, but a real processor's behaviour was not tested.
+- **Amounts in the audit log.** The audit line is pinned to the lab's format (D13), so it shows that a purchase was allowed or why it was denied, not how much.
 - **A real identity provider.** Tokens come from a simulated issuer. If the issuer is reachable by an attacker, they can get a token for any agent. In the demo it sits on a private Docker network.
 - **Transport security.** gRPC between all parties is plaintext. Fine on localhost or a private Docker network; not elsewhere. mTLS is in NEXT.md.
 - **Key rotation.** The JWKS is read once at startup.

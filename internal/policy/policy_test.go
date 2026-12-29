@@ -105,3 +105,46 @@ when { context.missing_attribute == 1 };`)
 		t.Fatalf("evaluation error allowed the call: %+v", d)
 	}
 }
+
+func TestPaymentsPolicyAddsOnlyTheBuyer(t *testing.T) {
+	p, err := WithPayments()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.AllowedTools("buyer"); !reflect.DeepEqual(got, []string{"purchase", "read_doc"}) {
+		t.Errorf("buyer: %v", got)
+	}
+	// The lab's two agents keep exactly what they had.
+	if got := p.AllowedTools("researcher"); !reflect.DeepEqual(got, []string{"read_doc", "search_docs"}) {
+		t.Errorf("researcher: %v", got)
+	}
+	if got := p.AllowedTools("writer"); !reflect.DeepEqual(got, []string{"publish"}) {
+		t.Errorf("writer: %v", got)
+	}
+	spend, read := []string{"payments:spend"}, []string{"tools:read"}
+	cases := []struct {
+		agent, tool string
+		scopes      []string
+		want        Decision
+	}{
+		{"buyer", "purchase", spend, Decision{true, ReasonAllowed}},
+		{"buyer", "purchase", read, Decision{false, ReasonInsufficientScope}},
+		{"buyer", "publish", []string{"tools:publish"}, Decision{false, ReasonToolNotAllowed}},
+		{"buyer", "search_docs", read, Decision{false, ReasonToolNotAllowed}},
+		{"researcher", "purchase", spend, Decision{false, ReasonToolNotAllowed}},
+		{"writer", "purchase", spend, Decision{false, ReasonToolNotAllowed}},
+		{"buyer", "Purchase", spend, Decision{false, ReasonUnknownTool}},
+	}
+	for _, c := range cases {
+		if got := p.Check(c.agent, c.tool, c.scopes); got != c.want {
+			t.Errorf("%q %q %v: got %+v, want %+v", c.agent, c.tool, c.scopes, got, c.want)
+		}
+	}
+}
+
+// The plain lab policy never learns about the buyer.
+func TestLabPolicyHasNoBuyer(t *testing.T) {
+	if got := lab(t).Check("buyer", "purchase", []string{"payments:spend"}); got.Allowed || got.Reason != ReasonUnknownAgent {
+		t.Errorf("%+v", got)
+	}
+}

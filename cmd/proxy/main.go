@@ -17,6 +17,7 @@ import (
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/audit"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/mandate"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/proxy"
 	"google.golang.org/grpc"
@@ -34,10 +35,21 @@ func main() {
 	issuer := flag.String("issuer", auth.SampleIssuer, "expected token issuer (iss)")
 	audience := flag.String("audience", auth.SampleAudience, "expected token audience (aud)")
 	auditPath := flag.String("audit-log", "audit.jsonl", "append one JSON line per tool call here")
+	mandatesPath := flag.String("mandates", "", "mandates JSON file; turns on the purchase tool and its limits (D21)")
+	approvalsPath := flag.String("approvals", "", "approvals JSON file a person edits to approve one purchase; read on every call above the approval line")
 	flag.Parse()
 
-	pol, err := policy.Lab()
-	if err != nil {
+	var pol *policy.Policy
+	var limits proxy.Limiter
+	var err error
+	if *mandatesPath != "" {
+		if pol, err = policy.WithPayments(); err != nil {
+			log.Fatal(err)
+		}
+		if limits, err = loadLimits(*mandatesPath, *approvalsPath); err != nil {
+			log.Fatal(err)
+		}
+	} else if pol, err = policy.Lab(); err != nil {
 		log.Fatal(err)
 	}
 	// 0600: the log holds agent names and tool names chosen by callers.
@@ -75,6 +87,7 @@ func main() {
 		Authn:    verifier,
 		Policy:   pol,
 		Audit:    audit.New(auditFile, nil),
+		Limits:   limits,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -85,6 +98,34 @@ func main() {
 	}
 	log.Printf("policy proxy on %s, upstream %s, %d signing key(s), audit log %s", lis.Addr(), *upstream, len(keys), *auditPath)
 	log.Fatal(proxy.NewGRPCServer(p).Serve(lis))
+}
+
+// loadLimits reads the mandates file. The returned limiter is a nil
+// interface only on error, never a typed nil.
+func loadLimits(mandatesPath, approvalsPath string) (proxy.Limiter, error) {
+	f, err := os.Open(mandatesPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := readCapped(f)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := mandate.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	var approvals mandate.Approvals // nil: nobody can approve
+	if approvalsPath != "" {
+		approvals = mandate.FileApprovals{Path: approvalsPath}
+	}
+	l, err := mandate.NewLimiter(ms, approvals, nil)
+	if err != nil {
+		return nil, err
+	}
+	log.Printf("mandate limits on for %d agent(s); spend is kept in memory and resets on restart", len(ms))
+	return l, nil
 }
 
 // loadJWKSRetry gives a starting issuer about ten seconds to come up.

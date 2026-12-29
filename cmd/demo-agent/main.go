@@ -51,7 +51,15 @@ var scenario = []step{
 func main() {
 	proxyAddr := flag.String("proxy", "127.0.0.1:9100", "policy proxy address")
 	issuerURL := flag.String("issuer", "http://127.0.0.1:8001", "demo issuer base URL")
+	which := flag.String("scenario", "lab", `"lab" (tool access) or "payments" (mandate limits, needs the proxy started with -mandates and -approvals)`)
+	approvals := flag.String("approvals", "", "payments scenario: approvals file the proxy reads; the script writes one entry to it, standing in for a person")
 	flag.Parse()
+	if *which == "payments" {
+		os.Exit(runPayments(*proxyAddr, *issuerURL, *approvals))
+	}
+	if *which != "lab" {
+		log.Fatalf("unknown -scenario %q", *which)
+	}
 
 	tokens := map[string]string{}
 	for _, a := range []string{"researcher", "writer"} {

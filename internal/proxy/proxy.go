@@ -2,7 +2,7 @@
 // forwards each allowed call to an upstream ToolService.
 //
 // Every CallTool passes one gate, in this order: token, request shape, Cedar
-// policy, scope, audit line. Each outcome writes exactly one audit line, and
+// policy, scope, mandate limits (purchases only), audit line. Each outcome writes exactly one audit line, and
 // a call whose line can't be written is denied (DECISIONS.md D14).
 package proxy
 
@@ -15,11 +15,13 @@ import (
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/audit"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/mandate"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // DefaultUpstreamTimeout bounds each forwarded call.
@@ -51,12 +53,21 @@ type Auditor interface {
 	Record(agent *string, tool, decision, reason string) error
 }
 
-// Config is what a Proxy needs. Every field but Timeout is required.
+// Limiter checks what a purchase says against the agent's mandate. It returns
+// a hold on the budget, or a deny reason.
+type Limiter interface {
+	Reserve(agent string, args *structpb.Struct) (*mandate.Hold, string)
+}
+
+// Config is what a Proxy needs. Every field but Timeout and Limits is required.
 type Config struct {
 	Upstream toolcallv1.ToolServiceClient
 	Authn    Authenticator
 	Policy   Policy
 	Audit    Auditor
+	// Limits checks purchases against mandates (D21). Nil means the mandate
+	// tools are refused, not unchecked.
+	Limits Limiter
 	// Timeout bounds each upstream call; <= 0 means DefaultUpstreamTimeout.
 	Timeout time.Duration
 }
@@ -177,18 +188,54 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 	if needed, ok := policy.Tools[tool]; !ok || !id.HasScope(needed) {
 		return nil, p.deny(agent, tool, policy.ReasonInsufficientScope, codes.PermissionDenied)
 	}
+	// Mandate limits (D21): what the call says, after who may make it. A
+	// guarded tool with no limiter is refused. The hold keeps the budget for
+	// this call until the tool server has answered.
+	var hold *mandate.Hold
+	if mandate.Guarded(tool) {
+		if p.cfg.Limits == nil {
+			return nil, p.deny(agent, tool, mandate.ReasonUnavailable, codes.PermissionDenied)
+		}
+		var why string
+		if hold, why = p.cfg.Limits.Reserve(id.Agent, req.GetArguments()); why != "" {
+			return nil, p.deny(agent, tool, why, codes.PermissionDenied)
+		}
+	}
 	if err := p.cfg.Audit.Record(agent, tool, audit.Allow, d.Reason); err != nil {
 		log.Printf("audit write failed: %v", err)
+		if hold != nil {
+			hold.Release() // never forwarded
+		}
 		return nil, status.Error(codes.Unavailable, ReasonAuditUnavailable)
 	}
 
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
 	resp, err = p.cfg.Upstream.CallTool(uctx, req)
+	settle(hold, err)
 	if err != nil {
 		return nil, upstreamError(err)
 	}
 	return resp, nil
+}
+
+// settle finishes a hold after the upstream call. The budget is given back
+// only when the tool server clearly refused the purchase. If the outcome is
+// unknown (timeout, dropped connection) the money may have moved, so it stays
+// counted and the key stays used: a retry is a duplicate, not a second charge.
+func settle(h *mandate.Hold, err error) {
+	if h == nil {
+		return
+	}
+	if err != nil {
+		switch status.Code(err) {
+		case codes.InvalidArgument, codes.NotFound, codes.PermissionDenied,
+			codes.FailedPrecondition, codes.OutOfRange, codes.AlreadyExists, codes.Unauthenticated:
+			h.Release()
+			return
+		}
+	}
+	h.Commit()
 }
 
 // forward derives the upstream context and also stops the upstream call if the

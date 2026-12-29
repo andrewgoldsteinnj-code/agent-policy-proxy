@@ -32,6 +32,7 @@ type recorder struct {
 	mds   []metadata.MD
 	names []string
 	delay time.Duration
+	fail  error // returned instead of calling the tool server, when set
 }
 
 func (r *recorder) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (*toolcallv1.CallToolResponse, error) {
@@ -40,6 +41,9 @@ func (r *recorder) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest
 	r.mds = append(r.mds, md)
 	r.names = append(r.names, req.GetName())
 	r.mu.Unlock()
+	if r.fail != nil {
+		return nil, r.fail
+	}
 	if r.delay > 0 {
 		select {
 		case <-time.After(r.delay):

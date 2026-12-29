@@ -18,6 +18,9 @@ import (
 //go:embed lab.cedar
 var labPolicy []byte
 
+//go:embed payments.cedar
+var paymentsPolicy []byte
+
 // Deny and allow reasons, as in the lab.
 const (
 	ReasonAllowed           = "allowed"
@@ -32,6 +35,7 @@ var Tools = map[string]string{
 	"search_docs": "tools:read",
 	"read_doc":    "tools:read",
 	"publish":     "tools:publish",
+	"purchase":    "payments:spend",
 }
 
 // Decision is the outcome for one call.
@@ -52,6 +56,13 @@ var agentRef = regexp.MustCompile(`Agent::"(\w+)"`)
 
 // Lab returns the embedded Identity Lab policy.
 func Lab() (*Policy, error) { return Load("lab.cedar", labPolicy) }
+
+// WithPayments returns the Identity Lab policy plus payments.cedar, which adds
+// the sample "buyer" agent. lab.cedar is not edited (D12).
+func WithPayments() (*Policy, error) {
+	doc := append(append([]byte{}, labPolicy...), '\n')
+	return Load("lab.cedar+payments.cedar", append(doc, paymentsPolicy...))
+}
 
 // Load parses a Cedar policy document. Agents are the ones the policy names;
 // an agent with no allowed tool is left out, so it is an unknown agent.
