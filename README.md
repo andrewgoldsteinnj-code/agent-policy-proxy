@@ -56,6 +56,12 @@ PASS retry loop, attempt 2                  $20.00    $0.004200  denied mandate_
 
 The scenario uses up the sample budget and keys, so restart the proxy before running it again. In the script, the approval is written by the script itself, standing in for a person.
 
+### Tamper-evident audit log
+
+Start the proxy with `-audit-chain audit.chain.jsonl` and each audit line also gets a record in a second file: the line's SHA-256 chained to the record before it. The audit line itself is unchanged, so the lab's Sigma rules still read it. At start the proxy checks both files and refuses to start if they don't agree. `go run ./cmd/audit-verify -log audit.jsonl -chain audit.chain.jsonl` checks them at any time and names the first line or record that doesn't hold.
+
+What it finds: a line edited, deleted, inserted or moved, a record changed, and lines written without a record. What it does not: lines cut off the end of both files, unless you kept the head the verifier prints (`-anchor 12:<hash>`) somewhere the proxy's host can't write; and someone who can rewrite both files and recompute every hash. If the chain can't be written the proxy stops accepting calls. DECISIONS D23.
+
 ### Playground
 
 [`playground/`](playground/index.html) is a static page that runs the same mandate code in the browser, compiled to WebAssembly: pick a situation (retry loop, injected expensive task, duplicate charge, timeout then retry, expired mandate), edit the mandate or the attempts, and see each result with the deny reason. It has no network calls, no storage and a strict content security policy. The tool server and the approving person are simulated, and the action cost is a made-up constant. Serve the folder with any static server, for example `python3 -m http.server -d playground`. `scripts/build-playground.sh` rebuilds `playground.wasm`, and a test fails if the committed copy differs from the source (DECISIONS D22).
@@ -124,7 +130,7 @@ The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are 
 
 - The policy file is a copy of the Identity Lab's `lab.cedar` (a test pins its hash), not a shared file. Changing access means changing both repos.
 - Oversized requests are refused by gRPC before the gate runs, so unlike the lab's 413 they get no `invalid_request` audit line.
-- The audit log is a local file, synced after every line. Nothing ships it anywhere or stops it from being edited by someone with access to the host.
+- The audit log is a local file, synced after every line. With `-audit-chain` an edit, deletion or insertion is detectable, but the head must be kept off the host to see lines cut off the end, and nothing ships the log anywhere or stops someone with access to the host from rewriting both files.
 - The gate checks what the arguments say for `purchase` only. A researcher allowed to `read_doc` can read any document in the corpus.
 - Mandate spend and idempotency keys live in the proxy's memory. A restart resets the budget and forgets every key. After a timeout the proxy counts the purchase as spent, because the money may have moved, so a retry is refused as a duplicate.
 - The audit line keeps the lab's format, so it does not show purchase amounts. Nothing here talks to a payment processor, and the sample tool server's repeat-key check is not a model of one.

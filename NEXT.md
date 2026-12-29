@@ -9,10 +9,10 @@
 - A small committed agent CLI for the demo (session 4 may need it).
 - Log oversized requests as `invalid_request` with a stats handler or interceptor, as the lab does for 413.
 - Argument-level rules (which document ids an agent may read), as Cedar resource attributes.
-- Ship the audit log off the host (syslog or OpenTelemetry) so the host can't quietly edit it.
+- Ship the audit log, or at least the chain head, off the host (syslog or OpenTelemetry) so the host can't quietly rewrite both files. Today the head must be copied by hand.
 - Run the shared appsec-pipeline workflow here (gitleaks, OSV on go.mod, Semgrep p/golang) once CI can run.
 - Rate limiting per agent.
 - Mandates: keep spend and idempotency keys across restarts (a small file or a database), with a test that kills the proxy mid-run.
-- Mandates: put amounts in a second, tamper-evident log without changing the lab-format audit line.
+- Mandates: put purchase amounts in a second record (the chain only covers the lab-format line, which has no amounts).
 - Mandates: per-day and per-merchant caps, several currencies, and a person signing approvals instead of editing a file.
 - Playground: a shareable link that carries the edited mandate and attempts, and a recorded walkthrough.

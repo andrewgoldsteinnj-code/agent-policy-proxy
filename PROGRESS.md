@@ -58,3 +58,8 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 ## 2026-12-29: browser playground (D22)
 - `playground/`: static page running the real mandate code as WebAssembly, five situations, editable mandate and attempts, deny reasons explained. Checked in Chromium with Playwright: all five situations give the expected results, bad JSON shows an error, no console output or failed requests.
 - `internal/mandate` lost its protobuf import (arguments are decoded JSON; `Hold.Settle(Outcome)`), which cut the wasm from 8.5 MB to 5 MB. `internal/playground` and `cmd/playground-wasm` are new. A test fails if the committed wasm differs from the source.
+
+## 2026-12-29: tamper-evident audit log (D23)
+- `internal/audit/chain.go`, `-audit-chain` on the proxy, and `cmd/audit-verify`. The lab-format line is unchanged. The proxy refuses to start on a broken chain; a chain write failure stops the log.
+- By hand with the real proxy and the payments scenario: 12 lines chain and verify; an edited line fails at line 5; files cut to 8 lines verify without an anchor and fail with the saved head; a tampered file stops the proxy from starting.
+- Mutation checks: 10 changes, 1 survived at first (previous-link check); a test was added and it is now killed.

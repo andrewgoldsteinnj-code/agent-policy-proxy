@@ -6,6 +6,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,6 +36,11 @@ type Log struct {
 	mu   sync.Mutex
 	sink io.Writer
 	now  func() time.Time
+
+	// Set by NewChained: a record is written to chain for every line (D23).
+	chain  io.Writer
+	head   Head
+	broken bool // a chain write failed; every later call fails closed
 }
 
 // New returns a Log on sink. now may be nil for the wall clock.
@@ -43,6 +49,23 @@ func New(sink io.Writer, now func() time.Time) *Log {
 		now = time.Now
 	}
 	return &Log{sink: sink, now: now}
+}
+
+// NewChained is New plus a hash chain: after each line a record goes to chain,
+// continuing from head (EmptyHead for a new chain, or what Verify returned for
+// an existing one). If a chain write fails the log stops accepting calls, so
+// the proxy denies everything until someone looks.
+func NewChained(sink, chain io.Writer, head Head, now func() time.Time) *Log {
+	l := New(sink, now)
+	l.chain, l.head = chain, head
+	return l
+}
+
+// Head returns where the chain ends now. It is only meaningful for a chained log.
+func (l *Log) Head() Head {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.head
 }
 
 // Record writes one line. agent is nil when there is no verified identity
@@ -74,11 +97,34 @@ func (l *Log) Record(agent *string, tool, decision, reason string) error {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, err := io.WriteString(l.sink, b.String()); err != nil {
+	if l.broken {
+		return errors.New("audit: the chain stopped after a failed write")
+	}
+	if err := writeSynced(l.sink, b.String()); err != nil {
+		return err
+	}
+	if l.chain != nil {
+		link := next(l.head, strings.TrimSuffix(b.String(), "\n"))
+		rec, err := json.Marshal(link)
+		if err != nil {
+			l.broken = true
+			return fmt.Errorf("audit: chain: %w", err)
+		}
+		if err := writeSynced(l.chain, string(rec)+"\n"); err != nil {
+			l.broken = true // the line is on disk with no record; verification will say so
+			return fmt.Errorf("audit: chain: %w", err)
+		}
+		l.head = Head{Seq: link.Seq, Hash: link.Hash}
+	}
+	return nil
+}
+
+func writeSynced(w io.Writer, s string) error {
+	if _, err := io.WriteString(w, s); err != nil {
 		return fmt.Errorf("audit: write: %w", err)
 	}
-	if s, ok := l.sink.(Syncer); ok {
-		if err := s.Sync(); err != nil {
+	if sy, ok := w.(Syncer); ok {
+		if err := sy.Sync(); err != nil {
 			return fmt.Errorf("audit: sync: %w", err)
 		}
 	}
