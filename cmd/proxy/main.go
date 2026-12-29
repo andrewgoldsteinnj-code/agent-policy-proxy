@@ -19,6 +19,7 @@ import (
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/mandate"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/proxy"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/warning"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -37,6 +38,9 @@ func main() {
 	chainPath := flag.String("audit-chain", "", "also keep a hash chain of the audit log in this file; checked at start, and the proxy won't start if it doesn't match the log (D23)")
 	mandatesPath := flag.String("mandates", "", "mandates JSON file; turns on the purchase tool and its limits (D21)")
 	approvalsPath := flag.String("approvals", "", "approvals JSON file a person edits to approve one purchase; read on every call above the approval line")
+	warnFeed := flag.String("warnings", "", "threat-warning feed file, one signed warning per line (D24); needs -warnings-keys")
+	warnKeys := flag.String("warnings-keys", "", "pinned publisher keys for the feed; re-read when it changes, so removing a key revokes it")
+	warnMode := flag.String("warnings-mode", "block", `"block" denies calls a warning covers for a short time; "alert" lets them through and marks the audit line`)
 	flag.Parse()
 
 	var pol *policy.Policy
@@ -57,6 +61,24 @@ func main() {
 		log.Fatal(err)
 	}
 	defer closeAudit()
+
+	var warns proxy.Warnings
+	if *warnFeed != "" || *warnKeys != "" {
+		if *warnFeed == "" || *warnKeys == "" || (*warnMode != "block" && *warnMode != "alert") {
+			log.Fatal("-warnings and -warnings-keys go together, and -warnings-mode is block or alert")
+		}
+		guard, err := warning.NewGuard(warning.Config{
+			Now:        time.Now,
+			KnownTool:  func(t string) bool { _, ok := policy.Tools[t]; return ok },
+			KnownAgent: func(a string) bool { return len(pol.AllowedTools(a)) > 0 },
+		})
+		if err != nil {
+			log.Fatal(err)
+		}
+		if warns, err = warning.NewFeed(guard, auditLog, *warnFeed, *warnKeys); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	data, err := loadJWKSRetry(*jwksURL, *jwksFile)
 	if err != nil {
@@ -87,6 +109,9 @@ func main() {
 		Policy:   pol,
 		Audit:    auditLog,
 		Limits:   limits,
+
+		Warnings:          warns,
+		WarningsAlertOnly: *warnMode == "alert",
 	})
 	if err != nil {
 		log.Fatal(err)

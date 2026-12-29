@@ -51,9 +51,15 @@ var scenario = []step{
 func main() {
 	proxyAddr := flag.String("proxy", "127.0.0.1:9100", "policy proxy address")
 	issuerURL := flag.String("issuer", "http://127.0.0.1:8001", "demo issuer base URL")
-	which := flag.String("scenario", "lab", `"lab" (tool access) or "payments" (mandate limits, needs the proxy started with -mandates and -approvals)`)
+	which := flag.String("scenario", "lab", `"lab" (tool access) "payments" (mandate limits, needs the proxy started with -mandates and -approvals) or "warning" (threat-warning feed, needs -warnings flags)`)
 	approvals := flag.String("approvals", "", "payments scenario: approvals file the proxy reads; the script writes one entry to it, standing in for a person")
+	warnFeed := flag.String("warn-feed", "", "warning scenario: feed file the proxy reads (-warnings)")
+	warnPriv := flag.String("warn-private", "", "warning scenario: private key from `warn keygen`, the simulated detector's")
+	warnKID := flag.String("warn-kid", "det-1", "warning scenario: key id in the proxy's keyring")
 	flag.Parse()
+	if *which == "warning" {
+		os.Exit(runWarning(*proxyAddr, *issuerURL, *warnFeed, *warnPriv, *warnKID))
+	}
 	if *which == "payments" {
 		os.Exit(runPayments(*proxyAddr, *issuerURL, *approvals))
 	}

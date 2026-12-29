@@ -63,3 +63,11 @@ All four planned sessions are done. Further ideas are in NEXT.md.
 - `internal/audit/chain.go`, `-audit-chain` on the proxy, and `cmd/audit-verify`. The lab-format line is unchanged. The proxy refuses to start on a broken chain; a chain write failure stops the log.
 - By hand with the real proxy and the payments scenario: 12 lines chain and verify; an edited line fails at line 5; files cut to 8 lines verify without an anchor and fail with the saved head; a tampered file stops the proxy from starting.
 - Mutation checks: 10 changes, 1 survived at first (previous-link check); a test was added and it is now killed.
+
+## 2026-12-29: threat-warning feed (D24)
+- `internal/warning` (guard, feed, keyring), `cmd/warn` (sample publisher: keygen, publish), `-warnings`, `-warnings-keys` and `-warnings-mode` on the proxy, and `-scenario warning` in the demo agent. Ed25519 from the Go standard library; no new module.
+- A warning only blocks one known tool or agent, for at most the key's TTL (hard cap 1 hour), with per-key hourly limits, an 8-block cap, replay refusal and revocation by keyring edit. Every warning line is audited in the lab format.
+- By hand with the real binaries: the block took effect and ended after 4 seconds, a warning from an unpinned key and a 50-minute warning were refused and audited, and an unaffected tool kept working.
+- Mutation checks: 19 changes, 1 survived (equivalent: the feed's size check is repeated on the bytes read). Two real gaps found and given tests (absolute TTL cap, extension when the table is full).
+- Not done: a real transport, a real honeypot publisher, and the default (block or alert) is still the user's call.
+

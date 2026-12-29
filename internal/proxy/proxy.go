@@ -2,7 +2,7 @@
 // forwards each allowed call to an upstream ToolService.
 //
 // Every CallTool passes one gate, in this order: token, request shape, Cedar
-// policy, scope, mandate limits (purchases only), audit line. Each outcome writes exactly one audit line, and
+// policy, scope, threat warning (D24), mandate limits (purchases only), audit line. Each outcome writes exactly one audit line, and
 // a call whose line can't be written is denied (DECISIONS.md D14).
 package proxy
 
@@ -17,6 +17,7 @@ import (
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/mandate"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
+	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/warning"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -58,6 +59,13 @@ type Limiter interface {
 	Reserve(agent string, args map[string]any) (*mandate.Hold, string)
 }
 
+// Warnings is the threat-warning feed (D24). Refresh reads anything new;
+// Active says whether a signed, unexpired warning covers this agent or tool.
+type Warnings interface {
+	Refresh()
+	Active(agent, tool string) (id string, ok bool)
+}
+
 // Config is what a Proxy needs. Every field but Timeout and Limits is required.
 type Config struct {
 	Upstream toolcallv1.ToolServiceClient
@@ -67,6 +75,10 @@ type Config struct {
 	// Limits checks purchases against mandates (D21). Nil means the mandate
 	// tools are refused, not unchecked.
 	Limits Limiter
+	// Warnings, if set, blocks calls a signed warning covers (D24). With
+	// WarningsAlertOnly the call goes through and its audit line says so.
+	Warnings          Warnings
+	WarningsAlertOnly bool
 	// Timeout bounds each upstream call; <= 0 means DefaultUpstreamTimeout.
 	Timeout time.Duration
 }
@@ -144,6 +156,9 @@ func (p *Proxy) ListTools(ctx context.Context, req *toolcallv1.ListToolsRequest)
 	for _, t := range p.cfg.Policy.AllowedTools(id.Agent) {
 		allowed[t] = true
 	}
+	if p.cfg.Warnings != nil && !p.cfg.WarningsAlertOnly {
+		p.cfg.Warnings.Refresh()
+	}
 	uctx, cancel := p.forward(ctx)
 	defer cancel()
 	resp, err := p.cfg.Upstream.ListTools(uctx, req)
@@ -152,9 +167,13 @@ func (p *Proxy) ListTools(ctx context.Context, req *toolcallv1.ListToolsRequest)
 	}
 	out := &toolcallv1.ListToolsResponse{}
 	for _, t := range resp.GetTools() {
-		if allowed[t.GetName()] {
-			out.Tools = append(out.Tools, t)
+		if !allowed[t.GetName()] {
+			continue
 		}
+		if _, hit := p.warned(id.Agent, t.GetName()); hit && !p.cfg.WarningsAlertOnly {
+			continue
+		}
+		out.Tools = append(out.Tools, t)
 	}
 	return out, nil
 }
@@ -187,6 +206,18 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 	if needed, ok := policy.Tools[tool]; !ok || !id.HasScope(needed) {
 		return nil, p.deny(agent, tool, policy.ReasonInsufficientScope, codes.PermissionDenied)
 	}
+	// Threat warning (D24): a signed, short-lived warning can only add a
+	// block. Alert-only mode lets the call through and says so in the line.
+	allowReason := d.Reason
+	if p.cfg.Warnings != nil {
+		p.cfg.Warnings.Refresh()
+		if _, hit := p.warned(id.Agent, tool); hit {
+			if !p.cfg.WarningsAlertOnly {
+				return nil, p.deny(agent, tool, warning.ReasonBlocked, codes.PermissionDenied)
+			}
+			allowReason = warning.ReasonAllowedWarned
+		}
+	}
 	// Mandate limits (D21): what the call says, after who may make it. A
 	// guarded tool with no limiter is refused. The hold keeps the budget for
 	// this call until the tool server has answered.
@@ -200,7 +231,7 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 			return nil, p.deny(agent, tool, why, codes.PermissionDenied)
 		}
 	}
-	if err := p.cfg.Audit.Record(agent, tool, audit.Allow, d.Reason); err != nil {
+	if err := p.cfg.Audit.Record(agent, tool, audit.Allow, allowReason); err != nil {
 		log.Printf("audit write failed: %v", err)
 		if hold != nil {
 			hold.Release() // never forwarded
@@ -216,6 +247,13 @@ func (p *Proxy) CallTool(ctx context.Context, req *toolcallv1.CallToolRequest) (
 		return nil, upstreamError(err)
 	}
 	return resp, nil
+}
+
+func (p *Proxy) warned(agent, tool string) (string, bool) {
+	if p.cfg.Warnings == nil {
+		return "", false
+	}
+	return p.cfg.Warnings.Active(agent, tool)
 }
 
 // outcome sorts an upstream error into what it means for a held budget. Only

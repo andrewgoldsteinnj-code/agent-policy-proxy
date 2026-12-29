@@ -16,3 +16,5 @@
 - Mandates: put purchase amounts in a second record (the chain only covers the lab-format line, which has no amounts).
 - Mandates: per-day and per-merchant caps, several currencies, and a person signing approvals instead of editing a file.
 - Playground: a shareable link that carries the edited mandate and attempts, and a recorded walkthrough.
+- Warnings: a real transport between instances (and a honeypot publishing to it), several publishers with their own limits, and a way for an operator to confirm or clear a warning by hand.
+- Warnings: block only some agents or arguments, not a whole tool; a signed "clear" that can end a block early (it would only loosen, so it needs its own rules).
