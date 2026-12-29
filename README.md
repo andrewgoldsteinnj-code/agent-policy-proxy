@@ -62,6 +62,18 @@ Start the proxy with `-audit-chain audit.chain.jsonl` and each audit line also g
 
 What it finds: a line edited, deleted, inserted or moved, a record changed, and lines written without a record. What it does not: lines cut off the end of both files, unless you kept the head the verifier prints (`-anchor 12:<hash>`) somewhere the proxy's host can't write; and someone who can rewrite both files and recompute every hash. If the chain can't be written the proxy stops accepting calls. DECISIONS D23.
 
+### Threat warnings (simulated detector)
+
+A detector signs a short warning ("block `read_doc` for 5 minutes") and the proxy applies it if the signature matches a pinned key. Start the proxy with `-warnings feed.jsonl -warnings-keys keys.json` (and `-warnings-mode alert` to only mark the audit line instead of blocking). A warning can only restrict one exact, known tool or agent; it expires on its own, it is capped per key by length and by how many per hour, and the proxy keeps at most 8 at once. Every warning, accepted or refused, gets an audit line. Removing a key from the keyring file revokes the blocks it made. The rules and the reasoning are in DECISIONS D24 and THREAT_MODEL T23 to T28.
+
+```
+go run ./cmd/warn keygen -kid det-1 -private priv.key -keyring keys.json
+go run ./cmd/proxy -warnings feed.jsonl -warnings-keys keys.json
+go run ./cmd/demo-agent -scenario warning -warn-feed feed.jsonl -warn-private priv.key
+```
+
+The demo shows a block taking effect and ending, a warning signed by an unpinned key doing nothing, and a 50-minute warning being refused. The detector in the demo is the script itself, a stand-in: no honeypot is connected and no real attack is watched. Delivery is a file the proxy re-reads, not a network feed. `priv.key` is made at run time and never committed.
+
 ### Playground
 
 [`playground/`](playground/index.html) is a static page that runs the same mandate code in the browser, compiled to WebAssembly: pick a situation (retry loop, injected expensive task, duplicate charge, timeout then retry, expired mandate), edit the mandate or the attempts, and see each result with the deny reason. It has no network calls, no storage and a strict content security policy. The tool server and the approving person are simulated, and the action cost is a made-up constant. Serve the folder with any static server, for example `python3 -m http.server -d playground`. `scripts/build-playground.sh` rebuilds `playground.wasm`, and a test fails if the committed copy differs from the source (DECISIONS D22).
@@ -136,6 +148,7 @@ The tool names (`search_docs`, `read_doc`, `publish`), documents and agents are 
 - The audit line keeps the lab's format, so it does not show purchase amounts. Nothing here talks to a payment processor, and the sample tool server's repeat-key check is not a model of one.
 - Mandate limits are one agent, one currency, one running total. No per-day or per-merchant caps, no refunds, and the approval is a file edit, not a sign-in.
 - The JWKS is read once at startup. If the issuer rotates its key (the lab's issuer does on every restart), restart the proxy. Refresh is in NEXT.md.
+- A warning's signature shows who said it, not that it is true. A stolen or careless publisher key can block a tool for up to its TTL, as often as its hourly limit allows, until the key is removed from the keyring. The detector in the demo is a script. Warnings arrive by a file, not a network feed, and are not shared between proxies.
 - Tokens come from a simulated issuer with sample agents; no real identity provider is involved.
 - Plaintext gRPC between all parties, bound to 127.0.0.1. mTLS is in NEXT.md.
 - The proxy passes the tool server's own error codes and messages through, because the tool server is trusted in this design.
