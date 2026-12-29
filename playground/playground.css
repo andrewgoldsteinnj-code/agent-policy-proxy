@@ -24,3 +24,5 @@ table{width:100%;border-collapse:collapse;margin-top:.6rem;font-size:.92rem}
 th,td{text-align:left;padding:.4rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .paid{color:var(--ok);font-weight:600}.denied{color:var(--bad);font-weight:600}.counted,.not_charged{color:var(--warn);font-weight:600}
+@media (max-width:40rem){table#results:not([hidden]){display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}th,td{white-space:nowrap}}
+@media (prefers-color-scheme:dark){#run{color:#0f1318}}
