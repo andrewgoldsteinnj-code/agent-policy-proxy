@@ -15,7 +15,6 @@ import (
 	"time"
 
 	toolcallv1 "github.com/andrewgoldsteinnj-code/agent-policy-proxy/gen/toolcall/v1"
-	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/audit"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/auth"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/mandate"
 	"github.com/andrewgoldsteinnj-code/agent-policy-proxy/internal/policy"
@@ -35,6 +34,7 @@ func main() {
 	issuer := flag.String("issuer", auth.SampleIssuer, "expected token issuer (iss)")
 	audience := flag.String("audience", auth.SampleAudience, "expected token audience (aud)")
 	auditPath := flag.String("audit-log", "audit.jsonl", "append one JSON line per tool call here")
+	chainPath := flag.String("audit-chain", "", "also keep a hash chain of the audit log in this file; checked at start, and the proxy won't start if it doesn't match the log (D23)")
 	mandatesPath := flag.String("mandates", "", "mandates JSON file; turns on the purchase tool and its limits (D21)")
 	approvalsPath := flag.String("approvals", "", "approvals JSON file a person edits to approve one purchase; read on every call above the approval line")
 	flag.Parse()
@@ -52,12 +52,11 @@ func main() {
 	} else if pol, err = policy.Lab(); err != nil {
 		log.Fatal(err)
 	}
-	// 0600: the log holds agent names and tool names chosen by callers.
-	auditFile, err := os.OpenFile(*auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	auditLog, closeAudit, err := openAudit(*auditPath, *chainPath)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer auditFile.Close()
+	defer closeAudit()
 
 	data, err := loadJWKSRetry(*jwksURL, *jwksFile)
 	if err != nil {
@@ -86,7 +85,7 @@ func main() {
 		Upstream: toolcallv1.NewToolServiceClient(conn),
 		Authn:    verifier,
 		Policy:   pol,
-		Audit:    audit.New(auditFile, nil),
+		Audit:    auditLog,
 		Limits:   limits,
 	})
 	if err != nil {
