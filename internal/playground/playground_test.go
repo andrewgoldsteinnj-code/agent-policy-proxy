@@ -130,7 +130,7 @@ func TestCommittedWasmMatchesSource(t *testing.T) {
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "playground.wasm")
-	cmd := exec.Command(goBin, "build", "-trimpath", "-ldflags=-s -w -buildid=", "-o", out, "./cmd/playground-wasm")
+	cmd := exec.Command(goBin, "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w -buildid=", "-o", out, "./cmd/playground-wasm")
 	cmd.Dir = "../.."
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	if msg, err := cmd.CombinedOutput(); err != nil {

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 out=playground
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w -buildid=" -o "$tmp/playground.wasm" ./cmd/playground-wasm
+GOOS=js GOARCH=wasm go build -buildvcs=false -trimpath -ldflags="-s -w -buildid=" -o "$tmp/playground.wasm" ./cmd/playground-wasm
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$tmp/wasm_exec.js"
 if [ "${1:-}" = "--check" ]; then
   cmp "$tmp/playground.wasm" "$out/playground.wasm" && cmp "$tmp/wasm_exec.js" "$out/wasm_exec.js" && echo "playground files match the source"
